@@ -1,9 +1,9 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-django-release',
+  id: '@lesoon/dsh-watchdog-plugin',
   factory(require) {
     const React = require('react');
     const { createElement: h, useCallback, useEffect, useState } = React;
-    const API_BASE = '/django-release/api';
+    const API_BASE = '/dsh-watchdog/api';
 
     const CSS = `
 .dr-page{display:flex;flex-direction:column;gap:16px;max-width:760px;padding:4px 0 28px;color:var(--dsw-alias-label-primary,#1f2329);font-size:14px}
@@ -41,9 +41,9 @@ window.__ModuleLoader__.load({
 `;
 
     function ensureStyles() {
-      if (document.getElementById('django-release-settings-style')) return;
+      if (document.getElementById('dsh-watchdog-settings-style')) return;
       const style = document.createElement('style');
-      style.id = 'django-release-settings-style';
+      style.id = 'dsh-watchdog-settings-style';
       style.textContent = CSS;
       document.head.appendChild(style);
     }
@@ -57,7 +57,7 @@ window.__ModuleLoader__.load({
           cache: 'no-store',
           headers: {
             'content-type': 'application/json',
-            'x-django-release-request': '1',
+            'x-dsh-watchdog-request': '1',
           },
           body: JSON.stringify(payload || {}),
         });
@@ -379,14 +379,14 @@ window.__ModuleLoader__.load({
     ensureStyles();
 
     return {
-      name: 'django-release-client',
+      name: 'dsh-watchdog-client',
       inject: ['slots'],
       apply(ctx) {
         ctx.slots.inject('settings.section', () =>
           ctx.slots.register(
             {
               name: 'settings.section',
-              id: 'django-release',
+              id: 'dsh-watchdog',
               order: 25,
               label: () => 'Watchdog',
             },

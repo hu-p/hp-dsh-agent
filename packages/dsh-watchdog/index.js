@@ -6,10 +6,11 @@ import {
 import { registerSettingsApi } from './lib/settings-api.js';
 import { randomBytes } from 'node:crypto';
 
-export const name = 'django-release-console';
+export const name = 'dsh-watchdog-plugin';
 export const inject = ['tools', 'credentials'];
 
-const CREDENTIAL_KEY = 'django-release/credentials';
+const CREDENTIAL_KEY = 'dsh-watchdog/credentials';
+const LEGACY_CREDENTIAL_KEY = 'django-release/credentials';
 
 const ROW_SCHEMA = {
   type: 'object',
@@ -82,7 +83,8 @@ export function apply(ctx, config = {}) {
 
   async function readStoredCredentials() {
     try {
-      const record = await ctx.credentials.readRecord(CREDENTIAL_KEY);
+      let record = await ctx.credentials.readRecord(CREDENTIAL_KEY);
+      if (!record) record = await ctx.credentials.readRecord(LEGACY_CREDENTIAL_KEY);
       if (!record) return {};
       if (record.kind === 'api-key') {
         const fromEnv = record.env || {};
@@ -144,29 +146,31 @@ export function apply(ctx, config = {}) {
   }
 
   async function clearStoredCredentials() {
-    try {
-      const current = await ctx.credentials.readRecord(CREDENTIAL_KEY);
-      if (!current) return;
-      if (current.kind !== 'api-key') {
-        await ctx.credentials.deleteRecord(CREDENTIAL_KEY);
-        return;
+    for (const key of [CREDENTIAL_KEY, LEGACY_CREDENTIAL_KEY]) {
+      try {
+        const current = await ctx.credentials.readRecord(key);
+        if (!current) continue;
+        if (current.kind !== 'api-key') {
+          await ctx.credentials.deleteRecord(key);
+          continue;
+        }
+        const env = { ...(current.env || {}) };
+        delete env.username;
+        delete env.password;
+        if (Object.keys(env).length === 0) {
+          await ctx.credentials.deleteRecord(key);
+        } else {
+          await ctx.credentials.modifyRecord(key, async () => ({
+            kind: 'api-key',
+            env,
+          }));
+        }
+      } catch (error) {
+        throw new ReleaseError(
+          'CREDENTIAL_DELETE_FAILED',
+          `凭据清理失败：${error?.message || String(error)}`,
+        );
       }
-      const env = { ...(current.env || {}) };
-      delete env.username;
-      delete env.password;
-      if (Object.keys(env).length === 0) {
-        await ctx.credentials.deleteRecord(CREDENTIAL_KEY);
-        return;
-      }
-      await ctx.credentials.modifyRecord(CREDENTIAL_KEY, async () => ({
-        kind: 'api-key',
-        env,
-      }));
-    } catch (error) {
-      throw new ReleaseError(
-        'CREDENTIAL_DELETE_FAILED',
-        `凭据清理失败：${error?.message || String(error)}`,
-      );
     }
   }
 

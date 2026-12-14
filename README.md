@@ -9,5 +9,5 @@ Lesoon DeepSeek Harness 插件集合。
 ## 安装单个插件
 
 ```bash
-dsh plugin --profile desktop add "github:hu-p/lesoon-dsh-agent#dsh-watchdog-v0.1.1&path:/packages/dsh-watchdog"
+dsh plugin --profile desktop add "github:hu-p/lesoon-dsh-agent#dsh-watchdog-v0.2.0&path:/packages/dsh-watchdog"
 ```

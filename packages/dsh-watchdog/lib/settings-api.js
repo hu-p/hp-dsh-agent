@@ -1,6 +1,6 @@
 import { ReleaseError } from './release-client.js';
 
-const API_PREFIX = '/django-release/api';
+const API_PREFIX = '/dsh-watchdog/api';
 const MAX_BODY_BYTES = 256 * 1024;
 
 function writeJson(res, status, payload) {
@@ -32,7 +32,7 @@ async function readJsonBody(req) {
 }
 
 function isTrustedRequest(req) {
-  if (req.headers['x-django-release-request'] !== '1') return false;
+  if (req.headers['x-dsh-watchdog-request'] !== '1') return false;
   const site = req.headers['sec-fetch-site'];
   if (typeof site === 'string' && site !== 'same-origin' && site !== 'none') {
     return false;
@@ -222,6 +222,6 @@ export function registerSettingsApi(ctx, deps) {
           }
         },
       }),
-    'django-release: settings API',
+    'dsh-watchdog: settings API',
   );
 }
