@@ -235,7 +235,7 @@ export class ReleaseClient {
     }
 
     const headers = new Headers(options.headers || {});
-    headers.set('user-agent', 'DSH-Django-Release-Plugin/0.1');
+    headers.set('user-agent', 'DSH-Watchdog-Plugin/0.1.1');
     if (this.cookies.size > 0) headers.set('cookie', this.cookieHeader());
 
     let response;
@@ -336,7 +336,7 @@ export class ReleaseClient {
     };
   }
 
-  async fetchChangelistPage(query) {
+  async fetchChangelistPage(query, { page = 1 } = {}) {
     this.requireBaseUrl();
     const keyword = String(query || '').trim();
     if (!keyword) {
@@ -348,6 +348,7 @@ export class ReleaseClient {
 
     const url = new URL('/admin/mgmt_apps/k8sappdeployconfig/', this.baseUrl);
     url.searchParams.set('q', keyword);
+    if (Number(page) > 1) url.searchParams.set('p', String(Number(page)));
     const response = await this.request(url.toString(), {
       headers: {
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -366,6 +367,28 @@ export class ReleaseClient {
     return { url: url.toString(), response, html };
   }
 
+  async findChangelistRow(query, id) {
+    const numericId = Number(id);
+    let page = 1;
+    let seen = 0;
+
+    while (page <= 100) {
+      const { url, html } = await this.fetchChangelistPage(query, { page });
+      const parsed = parseChangelist(html);
+      const row = parsed.rows.find((item) => Number(item.id) === numericId);
+      if (row) return { row, html, pageUrl: url };
+
+      seen += parsed.rows.length;
+      if (parsed.rows.length === 0 || seen >= parsed.total) break;
+      page += 1;
+    }
+
+    throw new ReleaseError(
+      'TARGET_NOT_FOUND',
+      `在 “${String(query).trim()}” 的查询结果中没有找到 ID ${numericId}`,
+    );
+  }
+
   async previewDeploy(query, { id, newVersion } = {}) {
     const numericId = Number(id);
     if (!Number.isInteger(numericId) || numericId <= 0) {
@@ -376,15 +399,7 @@ export class ReleaseClient {
       throw new ReleaseError('MISSING_VERSION', '请提供要发布的目标版本号 newVersion');
     }
 
-    const { url, html } = await this.fetchChangelistPage(query);
-    const parsed = parseChangelist(html);
-    const row = parsed.rows.find((item) => Number(item.id) === numericId);
-    if (!row) {
-      throw new ReleaseError(
-        'TARGET_NOT_FOUND',
-        `在 “${String(query).trim()}” 的查询结果中没有找到 ID ${numericId}`,
-      );
-    }
+    const { row, html, pageUrl } = await this.findChangelistRow(query, numericId);
     const csrfToken = extractCsrfToken(html);
     if (!csrfToken) {
       throw new ReleaseError(
@@ -392,7 +407,7 @@ export class ReleaseClient {
         '发版页面未找到 csrfmiddlewaretoken，无法提交发版请求',
       );
     }
-    return { row, csrfToken, pageUrl: url };
+    return { row, csrfToken, pageUrl };
   }
 
   async deploy({ query, id, newVersion, deployType = 'normal' } = {}) {
@@ -461,28 +476,30 @@ export class ReleaseClient {
       throw new ReleaseError('LOGIN_REQUIRED', '尚未登录 Watchdog');
     }
 
-    const url = new URL('/admin/mgmt_apps/k8sappdeployconfig/', this.baseUrl);
-    url.searchParams.set('q', keyword);
-
-    const response = await this.request(url.toString(), {
-      headers: {
-        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      },
-    });
-    const html = await response.text();
-
-    if (
-      /id=["']login-form["']/i.test(html) ||
-      (response.url || '').includes('/admin/login/')
-    ) {
-      throw new ReleaseError('LOGIN_REQUIRED', '登录已失效，需要重新登录');
-    }
-    if (!response.ok) {
-      throw new ReleaseError('LIST_FAILED', `查询发版列表失败：HTTP ${response.status}`);
-    }
-
-    const parsed = parseChangelist(html);
     const max = Math.max(1, Math.min(200, Number(limit) || 50));
-    return { ...parsed, rows: parsed.rows.slice(0, max) };
+    const rows = [];
+    const seen = new Set();
+    let total = 0;
+    let page = 1;
+
+    while (rows.length < max && page <= 100) {
+      const { html } = await this.fetchChangelistPage(keyword, { page });
+      const parsed = parseChangelist(html);
+      total = parsed.total;
+      let added = 0;
+
+      for (const row of parsed.rows) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        rows.push(row);
+        added += 1;
+        if (rows.length >= max) break;
+      }
+
+      if (added === 0 || parsed.rows.length === 0 || rows.length >= total) break;
+      page += 1;
+    }
+
+    return { total, rows };
   }
 }

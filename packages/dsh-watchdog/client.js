@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const { createElement: h, useCallback, useEffect, useState } = React;
-    const API_BASE = 'django-release/api';
+    const API_BASE = '/django-release/api';
 
     const CSS = `
 .dr-page{display:flex;flex-direction:column;gap:16px;max-width:760px;padding:4px 0 28px;color:var(--dsw-alias-label-primary,#1f2329);font-size:14px}
@@ -183,6 +183,14 @@ window.__ModuleLoader__.load({
 
       const loggedIn = Boolean(status && status.loggedIn);
       const credentialConfigured = Boolean(status && status.credentialConfigured);
+      const statusText =
+        status === null
+          ? '读取中'
+          : loggedIn
+            ? '已登录'
+            : credentialConfigured
+              ? '待自动登录'
+              : '未登录';
       const canSubmit =
         Boolean(baseUrl.trim()) &&
         Boolean(username.trim()) &&
@@ -214,7 +222,7 @@ window.__ModuleLoader__.load({
             h(
               'div',
               { className: 'dr-desc' },
-              '配置 Watchdog 发版系统地址与账号。账号密码只保存在本机 DSH 凭据存储，页面不会读取已保存的密码；登录后可查询应用部署配置与发版列表，预览确认后可由 agent 发起快速发版。',
+              '配置 Watchdog 发版系统地址与账号。账号密码只保存在本机 DSH 凭据存储，页面不会读取已保存的密码；登录后可查询应用部署配置与发版列表，预览确认后可由 agent 发起快速发版。已保存凭据时，重启后会在下一次查询/预览/发版时自动登录。',
             ),
           ),
           h(
@@ -222,7 +230,7 @@ window.__ModuleLoader__.load({
             {
               className: loggedIn ? 'dr-badge dr-badge-ok' : 'dr-badge dr-badge-off',
             },
-            status === null ? '读取中' : loggedIn ? '已登录' : '未登录',
+            statusText,
           ),
         ),
         error
@@ -320,7 +328,15 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'dr-rows' },
-            row('状态', loggedIn ? '已登录' : '未登录', !loggedIn),
+            row(
+              '状态',
+              loggedIn
+                ? '已登录'
+                : credentialConfigured
+                  ? '未登录（已保存凭据，操作时自动登录）'
+                  : '未登录',
+              !loggedIn,
+            ),
             row(
               '账号',
               (status && (status.username || status.credentialUsername)) || '未配置',

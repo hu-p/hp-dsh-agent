@@ -57,6 +57,9 @@ async function buildStatus(client, deps, options = {}) {
   let loggedIn = client.loggedIn;
   let checkError = '';
   let checkedAt = null;
+  const credentialConfigured =
+    Boolean(stored.username && stored.password) ||
+    Boolean(process.env.RELEASE_USERNAME && process.env.RELEASE_PASSWORD);
 
   if (options.check !== false && loggedIn) {
     try {
@@ -75,9 +78,7 @@ async function buildStatus(client, deps, options = {}) {
     lastLoginAt: client.lastLoginAt,
     checkedAt,
     checkError,
-    credentialConfigured:
-      Boolean(stored.username && stored.password) ||
-      Boolean(process.env.RELEASE_USERNAME && process.env.RELEASE_PASSWORD),
+    credentialConfigured,
     credentialUsername: stored.username || process.env.RELEASE_USERNAME || '',
   };
 }

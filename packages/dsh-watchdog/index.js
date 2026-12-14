@@ -240,7 +240,14 @@ export function apply(ctx, config = {}) {
         if (exec?.signal?.aborted) throw new ReleaseError('ABORTED', '操作已取消');
         const client = await getConfiguredClient(args.baseUrl);
         const credentials = await resolveCredentials(args);
-        const result = await loginClient(client, credentials);
+        const previous = client.exportSession();
+        let result;
+        try {
+          result = await loginClient(client, credentials);
+        } catch (error) {
+          client.importSession(previous);
+          throw error;
+        }
         const shouldRemember = args.remember !== false && Boolean(args.password);
         const credentialSaved = shouldRemember
           ? await saveCredentials({
@@ -540,7 +547,7 @@ export function apply(ctx, config = {}) {
     ctx.tools.register({
       name: 'release_status',
       description:
-        '查看 Watchdog 登录状态与凭据配置情况，不返回密码。不会发起网络请求。',
+        '查看 Watchdog 登录状态与凭据配置情况，不返回密码。不会发起网络请求；已保存凭据时，下一次查询会自动登录。',
       parameters: {
         baseUrl: {
           type: 'string',
@@ -561,7 +568,7 @@ export function apply(ctx, config = {}) {
         },
         render: (_args, value) =>
           textRender(
-            `${value.loggedIn ? '已登录' : '未登录'}：${value.baseUrl || '未配置服务地址'}${value.username ? `（账号 ${value.username}）` : ''}；凭据${value.credentialConfigured ? '已配置' : '未配置'}。`,
+            `${value.loggedIn ? '已登录' : '未登录'}：${value.baseUrl || '未配置服务地址'}${value.username ? `（账号 ${value.username}）` : ''}；凭据${value.credentialConfigured ? '已配置' : '未配置'}${!value.loggedIn && value.credentialConfigured ? '，下次查询会自动登录' : ''}。`,
           )(),
       },
       execute: async (args = {}) => {
