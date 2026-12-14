@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Watchdog",
+    "description": "Configure your Watchdog release system URL and account, inspect application deployment configurations, and read the release list without leaving DSH. Queries are read-only; deployments require an explicit preview and confirmation."
+  }
+}

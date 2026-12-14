@@ -1,0 +1,5 @@
+- insert:
+    - id: django-release-console
+      name: '@local/dsh-django-release'
+      config:
+        timeoutMs: 30000
