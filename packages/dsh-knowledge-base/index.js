@@ -130,7 +130,23 @@ export async function apply(ctx, config = {}) {
       description: '列出待审批或已有知识候选，可按日期和状态筛选。',
       parameters: {
         day: { type: 'string', description: '可选，YYYY-MM-DD。' },
-        status: { type: 'string', description: '可选，如 pending_review、merge_pending、written、rejected。' },
+        status: {
+          type: 'string',
+          enum: [
+            'pending_review',
+            'merge_pending',
+            'write_pending',
+            'write_failed',
+            'conflict',
+            'written',
+            'merged',
+            'rejected',
+            'ignored',
+            'superseded',
+            'deleted',
+          ],
+          description: '可选，按候选状态筛选。',
+        },
       },
       execute: async (args = {}) => {
         const snapshot = await service.buildSnapshot(args.day)
@@ -205,13 +221,13 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'knowledge_edit_candidate',
-      description: '修改待审批候选的标题、摘要、正文或分类。修改后候选回到 pending_review。',
+      description: '修改待审批候选的标题、摘要、正文或分类。除 candidate_id 外，至少提供一个要修改的字段；修改后候选回到 pending_review。',
       parameters: {
         candidate_id: { type: 'string', required: true, description: '候选条目 ID。' },
         title: { type: 'string', description: '可选，标题。' },
         summary: { type: 'string', description: '可选，摘要。' },
         body: { type: 'string', description: '可选，正文。' },
-        category: { type: 'string', description: '可选，personal、procedure 或 wiki。' },
+        category: { type: 'string', enum: ['personal', 'procedure', 'wiki'], description: '可选分类。' },
       },
       execute: async (args = {}) => service.editCandidate(args),
     },
@@ -236,8 +252,8 @@ export async function apply(ctx, config = {}) {
       description: '检索知识库条目。返回独立的标题、摘要、正文片段与路径；知识条目本身自包含，不依赖原会话。只读。',
       parameters: {
         query: { type: 'string', required: true, description: '要查的知识主题或关键词。' },
-        limit: { type: 'number', description: '最多返回条数，默认 10，最大 50。' },
-        type: { type: 'string', description: '可选分类：personal、procedure 或 wiki。' },
+        limit: { type: 'integer', description: '最多返回条数，默认 10，最大 50。' },
+        type: { type: 'string', enum: ['personal', 'procedure', 'wiki'], description: '可选分类。' },
       },
       execute: async (args = {}) => service.searchKnowledge(args),
     },
@@ -266,7 +282,7 @@ export async function apply(ctx, config = {}) {
         name: { type: 'string', required: true, description: '条目标题，1-60 字。' },
         description: { type: 'string', required: true, description: '条目摘要，1-120 字。' },
         body: { type: 'string', required: true, description: '条目正文，1-12000 字。' },
-        category: { type: 'string', description: '可选分类：personal、procedure 或 wiki。' },
+        category: { type: 'string', enum: ['personal', 'procedure', 'wiki'], description: '可选分类。' },
         tags: { type: 'array', items: { type: 'string' }, description: '可选标签数组，最多 12 个。' },
       },
       execute: async (args = {}) => service.saveKnowledgeEntry(args),
@@ -350,14 +366,18 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'developer_profile_save',
-      description: '新增或编辑一条用户长期画像（用户确认后）。kind 为 component_preference、business_logic 或 summary_exclusion。',
+      description: '新增或编辑一条用户长期画像（用户确认后）。编辑时传 item_id，可只更新要修改的字段；新增时必须提供 kind、title 和 content。',
       parameters: {
         item_id: { type: 'string', description: '可选；编辑已有画像时传它的 item_id。' },
-        kind: { type: 'string', description: '画像类型：component_preference | business_logic | summary_exclusion。' },
+        kind: {
+          type: 'string',
+          enum: ['component_preference', 'business_logic', 'summary_exclusion'],
+          description: '画像类型；新增时必填。',
+        },
         title: { type: 'string', description: '画像标题，1-120 字。' },
         content: { type: 'string', description: '画像内容，1-2000 字。' },
         tags: { type: 'array', items: { type: 'string' }, description: '可选标签数组，最多 12 个。' },
-        status: { type: 'string', description: '可选：active 或 archived。' },
+        status: { type: 'string', enum: ['active', 'archived'], description: '可选画像状态，默认 active。' },
       },
       execute: async (args = {}) => service.saveDeveloperProfileItem(args),
     },
@@ -403,9 +423,13 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'developer_profile_draft_create',
-      description: '从用户对话中明确表达的长期偏好创建一条待确认的用户画像草稿。只创建草稿，不写入正式画像，须由用户在「用户画像」页确认。',
+      description: '从用户对话中明确表达的长期偏好创建一条待确认的用户画像草稿。传 candidate_id 时可复用候选内容，否则必须提供 kind、title 和 content。只创建草稿，不写入正式画像，须由用户在「用户画像」页确认。',
       parameters: {
-        kind: { type: 'string', description: 'component_preference | business_logic | summary_exclusion；可从候选沉淀时省略。' },
+        kind: {
+          type: 'string',
+          enum: ['component_preference', 'business_logic', 'summary_exclusion'],
+          description: '画像类型；传 candidate_id 时可省略。',
+        },
         title: { type: 'string', description: '画像标题，1-120 字。' },
         content: { type: 'string', description: '画像内容，1-2000 字。' },
         tags: { type: 'array', items: { type: 'string' }, description: '可选标签数组，最多 12 个。' },
@@ -445,7 +469,7 @@ export async function apply(ctx, config = {}) {
       description: '基于本地知识索引查找一个知识条目的相关条目（共享关键词与评分）。只读、不联网。',
       parameters: {
         path: { type: 'string', required: true, description: '知识条目路径。' },
-        limit: { type: 'number', description: '最多返回条数，默认 5，最大 20。' },
+        limit: { type: 'integer', description: '最多返回条数，默认 5，最大 20。' },
       },
       execute: async (args = {}) => service.relatedKnowledge(args),
     },
@@ -461,7 +485,7 @@ export async function apply(ctx, config = {}) {
         name: { type: 'string', required: true, description: '条目标题，1-60 字。' },
         description: { type: 'string', required: true, description: '条目摘要，1-120 字。' },
         body: { type: 'string', required: true, description: 'Markdown 正文，1-12000 字。' },
-        category: { type: 'string', description: '分类：personal、procedure 或 wiki，默认 wiki。' },
+        category: { type: 'string', enum: ['personal', 'procedure', 'wiki'], description: '可选分类，默认 wiki。' },
         tags: { type: 'array', items: { type: 'string' }, description: '可选标签数组，最多 12 个。' },
       },
       execute: async (args = {}) => service.createKnowledgeEntry(args),

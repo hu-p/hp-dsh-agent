@@ -39,6 +39,32 @@ function textRender(text) {
   return () => [{ type: 'text', text }];
 }
 
+function toParameterSchema(parameters = {}) {
+  const properties = {};
+  const required = [];
+
+  for (const [name, definition] of Object.entries(parameters)) {
+    const { required: isRequired, ...schema } = definition;
+    properties[name] = schema;
+    if (isRequired === true) required.push(name);
+  }
+
+  return {
+    type: 'object',
+    properties,
+    ...(required.length ? { required } : {}),
+  };
+}
+
+function registerTool(ctx, spec, disposers) {
+  disposers.push(
+    ctx.tools.register({
+      ...spec,
+      parameters: toParameterSchema(spec.parameters),
+    }),
+  );
+}
+
 function renderRows(value) {
   const header = `查询 “${value.query}” 共 ${value.total} 条，返回 ${value.count} 条：`;
   if (!Array.isArray(value.rows) || value.rows.length === 0) return `${header}\n没有匹配的应用。`;
@@ -198,8 +224,9 @@ export function apply(ctx, config = {}) {
 
   const disposers = [];
 
-  disposers.push(
-    ctx.tools.register({
+  registerTool(
+    ctx,
+    {
       name: 'release_login',
       description:
         '登录 Watchdog 发版系统，校验账号密码并在当前 DSH 进程中保留会话。首次使用时传入 username 和 password；后续可省略，从已保存凭据或环境变量读取。只读操作，不会触发发版。',
@@ -262,11 +289,13 @@ export function apply(ctx, config = {}) {
           : false;
         return { ok: true, ...result, credentialSaved };
       },
-    }),
+    },
+    disposers,
   );
 
-  disposers.push(
-    ctx.tools.register({
+  registerTool(
+    ctx,
+    {
       name: 'release_list',
       description:
         '查询 Watchdog 发版系统的应用部署配置列表（只读）。调用前会自动登录；返回应用环境、命名空间、应用编号、正式版本等字段。',
@@ -281,7 +310,7 @@ export function apply(ctx, config = {}) {
           description: 'Watchdog 地址；留空使用设置页保存的地址或插件配置。',
         },
         limit: {
-          type: 'number',
+          type: 'integer',
           description: '最多返回多少行，默认 50，最大 200。',
         },
       },
@@ -338,11 +367,13 @@ export function apply(ctx, config = {}) {
           fetchedAt: new Date().toISOString(),
         };
       },
-    }),
+    },
+    disposers,
   );
 
-  disposers.push(
-    ctx.tools.register({
+  registerTool(
+    ctx,
+    {
       name: 'release_preview',
       description:
         '预览 Watchdog 快速发版：按应用关键字和目标 ID 查询对应行，校验目标版本并生成一次性预览令牌。只读，不会提交发版。',
@@ -353,7 +384,7 @@ export function apply(ctx, config = {}) {
           description: '应用关键字，例如 css-web。',
         },
         id: {
-          type: 'number',
+          type: 'integer',
           required: true,
           description: '勾选的镜像序号，即 release_list 返回的 ID，对应 _selected_action。',
         },
@@ -364,6 +395,7 @@ export function apply(ctx, config = {}) {
         },
         deployType: {
           type: 'string',
+          enum: ['normal', 'gray'],
           description: '发版模式：normal 为正常发版（默认），gray 为灰度发版。',
         },
         baseUrl: {
@@ -459,11 +491,13 @@ export function apply(ctx, config = {}) {
           expiresAt,
         };
       },
-    }),
+    },
+    disposers,
   );
 
-  disposers.push(
-    ctx.tools.register({
+  registerTool(
+    ctx,
+    {
       name: 'release_deploy',
       description:
         '执行 Watchdog 快速发版（quick_deploy）。必须先用 release_preview 生成 previewToken，并在用户确认后显式传 confirm: true；会提交不可逆的发版请求。',
@@ -544,11 +578,13 @@ export function apply(ctx, config = {}) {
         previews.delete(previewToken);
         return { ok: true, ...result };
       },
-    }),
+    },
+    disposers,
   );
 
-  disposers.push(
-    ctx.tools.register({
+  registerTool(
+    ctx,
+    {
       name: 'release_status',
       description:
         '查看 Watchdog 登录状态与凭据配置情况，不返回密码。不会发起网络请求；已保存凭据时，下一次查询会自动登录。',
@@ -588,7 +624,8 @@ export function apply(ctx, config = {}) {
           ) || Boolean(process.env.RELEASE_USERNAME && process.env.RELEASE_PASSWORD),
         };
       },
-    }),
+    },
+    disposers,
   );
 
   disposers.push(

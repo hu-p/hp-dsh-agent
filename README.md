@@ -12,13 +12,13 @@ hp DeepSeek Harness 插件集合。
 ### dsh-watchdog
 
 ```bash
-dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.1&path:/packages/dsh-watchdog"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.2&path:/packages/dsh-watchdog"
 ```
 
 ### dsh-knowledge-base
 
 ```bash
-dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.8.0&path:/packages/dsh-knowledge-base"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.8.1&path:/packages/dsh-knowledge-base"
 ```
 
 安装后打开「插件 → 知识库」，首次使用先在「设置」中配置 GitHub 仓库和 Token。
