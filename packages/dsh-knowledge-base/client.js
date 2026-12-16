@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
     const matchesCandidateFilter = (candidate, filter) => filter === 'all' || (filter === 'active' ? ACTIVE_STATUSES.includes(candidate.status) : candidate.status === filter)
 
     const CSS = `
-.kb-page { width: 100%; max-width: 1120px; box-sizing: border-box; color: var(--dsw-alias-label-primary, #1f2329); font-size: 13px; line-height: 1.5; padding: 4px 0 40px; flex: 1 1 0; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 22%, transparent) transparent; }
+.kb-page { width: 100%; max-width: 1120px; box-sizing: border-box; color: var(--dsw-alias-label-primary, #1f2329); font-size: 13px; line-height: 1.5; padding: 4px 0 40px; flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 22%, transparent) transparent; }
 .kb-page::-webkit-scrollbar { width: 8px; }
 .kb-page::-webkit-scrollbar-thumb { background: color-mix(in srgb, currentColor 20%, transparent); border-radius: 999px; }
 .kb-page::-webkit-scrollbar-track { background: transparent; }
@@ -462,14 +462,14 @@ window.__ModuleLoader__.load({
   /* Candidate approval: keep the page itself fixed; the list and detail cards scroll independently. */
   .kb-page--fit { display: flex; flex-direction: column; overflow-y: hidden; padding-bottom: 18px; }
   .kb-page--fit > .kb-head, .kb-page--fit > .kb-tabs { flex: 0 0 auto; }
-  .kb-page--fit .kb-candidate-layout { flex: 1 1 0; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+  .kb-page--fit .kb-candidate-layout { flex: 1 1 auto; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
   .kb-page--fit .kb-list-pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
   .kb-page--fit .kb-list-head { flex: 0 0 auto; }
   .kb-page--fit .kb-candidate-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 22%, transparent) transparent; }
   .kb-page--fit .kb-candidate-list::-webkit-scrollbar, .kb-page--fit .kb-detail-pane::-webkit-scrollbar { width: 8px; }
   .kb-page--fit .kb-candidate-list::-webkit-scrollbar-thumb, .kb-page--fit .kb-detail-pane::-webkit-scrollbar-thumb { background: color-mix(in srgb, currentColor 20%, transparent); border-radius: 999px; }
   .kb-page--fit .kb-detail-pane { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 22%, transparent) transparent; }
-  .kb-tab-pane { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .kb-tab-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
   .kb-tab-pane--scroll { max-height: calc(100vh - 300px); overflow-y: auto; overscroll-behavior: contain; padding: 20px 22px; border: 1px solid var(--kb-line); border-radius: 16px; background: var(--kb-soft); scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 22%, transparent) transparent; }
   .kb-tab-pane--scroll::-webkit-scrollbar { width: 8px; }
   .kb-tab-pane--scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, currentColor 20%, transparent); border-radius: 999px; }
