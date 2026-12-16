@@ -1,0 +1,8 @@
+- insert:
+    - id: dsh-knowledge-base
+      name: "@local/dsh-knowledge-base"
+      config:
+        timezone: Asia/Shanghai
+        summaryTime: "22:30"
+        scheduleEnabled: false
+        maxCandidates: 20

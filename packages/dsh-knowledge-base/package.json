@@ -1,0 +1,41 @@
+{
+  "name": "@local/dsh-knowledge-base",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness 知识库插件：从当日对话生成候选，经用户逐条审批后写入 GitHub 仓库。",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hu-p/lesoon-dsh-agent.git",
+    "directory": "packages/dsh-knowledge-base"
+  },
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    },
+    "manifestVersion": 1
+  }
+}
