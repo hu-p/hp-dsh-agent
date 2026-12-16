@@ -1,6 +1,6 @@
 {
   "name": "@hp/dsh-knowledge-base",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "DeepSeek Harness 知识库插件：从当日对话生成候选，经用户逐条审批后写入 GitHub 仓库。",
   "repository": {
     "type": "git",
