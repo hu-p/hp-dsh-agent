@@ -1,6 +1,6 @@
-# lesoon-dsh-agent
+# hp-dsh-agent
 
-Lesoon DeepSeek Harness 插件集合。
+hp DeepSeek Harness 插件集合。
 
 ## 插件
 
@@ -12,7 +12,7 @@ Lesoon DeepSeek Harness 插件集合。
 ### dsh-watchdog
 
 ```bash
-dsh plugin --profile desktop add "github:hu-p/lesoon-dsh-agent#dsh-watchdog-v0.2.0&path:/packages/dsh-watchdog"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.0&path:/packages/dsh-watchdog"
 ```
 
 ### dsh-knowledge-base
@@ -20,9 +20,9 @@ dsh plugin --profile desktop add "github:hu-p/lesoon-dsh-agent#dsh-watchdog-v0.2
 插件位于 `packages/dsh-knowledge-base/`。本地源码安装：
 
 ```bash
-dsh plugin --profile desktop add /Users/hupeng/CodeFiles/deepseek/dsh-agent-plugin/lesoon-dsh-agent/packages/dsh-knowledge-base
+dsh plugin --profile desktop add /Users/hupeng/CodeFiles/deepseek/dsh-agent-plugin/hp-dsh-agent/packages/dsh-knowledge-base
 ```
 
-也可以使用仓库地址：`github:hu-p/lesoon-dsh-agent#main&path:/packages/dsh-knowledge-base`。
+也可以使用仓库地址：`github:hu-p/hp-dsh-agent#main&path:/packages/dsh-knowledge-base`。
 
 安装后打开「插件 → 知识库」，首次使用先在「设置」中配置 GitHub 仓库和 Token。

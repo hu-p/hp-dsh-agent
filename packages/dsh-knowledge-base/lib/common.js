@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
 export const PLUGIN_ID = 'dsh-knowledge-base'
-export const PACKAGE_NAME = '@local/dsh-knowledge-base'
+export const PACKAGE_NAME = '@hp/dsh-knowledge-base'
 export const API_PREFIX = '/dsh-knowledge-base/api'
 export const API_HEADER = 'x-dsh-kb-request'
 export const CATEGORIES = ['personal', 'procedure', 'wiki', 'unclassified']

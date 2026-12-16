@@ -1,6 +1,6 @@
 - insert:
     - id: dsh-knowledge-base
-      name: "@local/dsh-knowledge-base"
+      name: "@hp/dsh-knowledge-base"
       config:
         timezone: Asia/Shanghai
         summaryTime: "22:30"

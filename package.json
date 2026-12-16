@@ -1,7 +1,7 @@
 {
-  "name": "lesoon-dsh-agent",
+  "name": "hp-dsh-agent",
   "version": "0.0.0",
   "private": true,
-  "description": "Lesoon DeepSeek Harness plugins",
+  "description": "hp DeepSeek Harness plugins",
   "packageManager": "pnpm@11.7.0"
 }

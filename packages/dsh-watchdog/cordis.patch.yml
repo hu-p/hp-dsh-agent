@@ -1,5 +1,5 @@
 - insert:
     - id: dsh-watchdog-plugin
-      name: '@lesoon/dsh-watchdog-plugin'
+      name: '@hp/dsh-watchdog-plugin'
       config:
         timeoutMs: 30000

@@ -24,16 +24,16 @@
 
 ## 安装
 
-插件位于 `lesoon-dsh-agent` 仓库的 `packages/dsh-knowledge-base/` 目录。发布后可按插件单独打标签，例如 `dsh-knowledge-base-v0.8.0`：
+插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-knowledge-base/` 目录。发布后可按插件单独打标签，例如 `dsh-knowledge-base-v0.8.0`：
 
 ```bash
-dsh plugin --profile desktop add "github:hu-p/lesoon-dsh-agent#dsh-knowledge-base-v0.8.0&path:/packages/dsh-knowledge-base"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.8.0&path:/packages/dsh-knowledge-base"
 ```
 
 把 `desktop` 换成目标设备实际使用的 profile；也可以在 DSH 的「插件 → 添加插件」中填写同一地址。本机源码目录可以用：
 
 ```bash
-dsh plugin --profile desktop add /Users/hupeng/CodeFiles/deepseek/dsh-agent-plugin/lesoon-dsh-agent/packages/dsh-knowledge-base
+dsh plugin --profile desktop add /Users/hupeng/CodeFiles/deepseek/dsh-agent-plugin/hp-dsh-agent/packages/dsh-knowledge-base
 ```
 
 安装前确认目标设备的 DSH 版本满足 `^0.3.0-rc.1`。安装后打开「插件 → 知识库」；页面通过 DSH Web 服务的 `/dsh-knowledge-base/api` 读取和修改插件数据。
