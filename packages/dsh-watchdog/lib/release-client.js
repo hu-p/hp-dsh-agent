@@ -235,7 +235,7 @@ export class ReleaseClient {
     }
 
     const headers = new Headers(options.headers || {});
-    headers.set('user-agent', 'DSH-Watchdog-Plugin/0.2.0');
+    headers.set('user-agent', 'DSH-Watchdog-Plugin/0.2.1');
     if (this.cookies.size > 0) headers.set('cookie', this.cookieHeader());
 
     let response;

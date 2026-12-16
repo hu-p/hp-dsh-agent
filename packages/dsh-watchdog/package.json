@@ -1,6 +1,6 @@
 {
   "name": "@hp/dsh-watchdog-plugin",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "配置并登录 Watchdog 发版系统，查询应用部署配置与发版列表，并执行经预览确认的快速发版。",

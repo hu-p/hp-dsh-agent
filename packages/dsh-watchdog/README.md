@@ -4,13 +4,13 @@
 
 ## 从 GitHub 安装
 
-本插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-watchdog/` 目录，不占用仓库根目录。发布时按插件单独打标签，例如 `dsh-watchdog-v0.2.0`，其他设备可以直接安装：
+本插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-watchdog/` 目录，不占用仓库根目录。按插件单独打标签 `dsh-watchdog-v0.2.1`，其他设备可以直接安装：
 
 ```bash
-dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.0&path:/packages/dsh-watchdog"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.1&path:/packages/dsh-watchdog"
 ```
 
-把 `desktop` 换成目标设备实际使用的 profile。也可以在 DSH 的「插件 → 添加插件」中填入 `github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.0&path:/packages/dsh-watchdog`。安装前确认目标设备的 DSH 版本满足 `^0.3.0-rc.1`。
+把 `desktop` 换成目标设备实际使用的 profile。也可以在 DSH 的「插件 → 添加插件」中填入 `github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.1&path:/packages/dsh-watchdog`。安装前确认目标设备的 DSH 版本满足 `^0.3.0-rc.1`。
 
 ## 工具
 

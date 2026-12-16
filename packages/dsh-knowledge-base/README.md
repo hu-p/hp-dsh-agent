@@ -24,7 +24,7 @@
 
 ## 安装
 
-插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-knowledge-base/` 目录。发布后可按插件单独打标签，例如 `dsh-knowledge-base-v0.8.0`：
+插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-knowledge-base/` 目录。按插件单独打标签 `dsh-knowledge-base-v0.8.0`：
 
 ```bash
 dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.8.0&path:/packages/dsh-knowledge-base"
