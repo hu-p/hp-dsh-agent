@@ -279,6 +279,10 @@ window.__ModuleLoader__.load({
   }
   .kb-head {
     position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 16px 24px;
     overflow: hidden;
     align-items: center;
     padding: 27px 30px 29px;
@@ -313,7 +317,7 @@ window.__ModuleLoader__.load({
     mask-image: linear-gradient(90deg, transparent 42%, #000 100%);
   }
   .kb-head > div { position: relative; z-index: 2; }
-  .kb-head > .kb-head-copy { flex: 1 1 auto; min-width: 0; }
+  .kb-head > .kb-head-copy { flex: 1 1 360px; min-width: 0; }
   .kb-heading { display: flex; align-items: center; gap: 13px; }
   .kb-mark {
     display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
@@ -326,7 +330,7 @@ window.__ModuleLoader__.load({
   .kb-overline { margin-bottom: 5px; color: #8fc3f4; font-size: 10.5px; line-height: 1; font-weight: 700; letter-spacing: .18em; }
   .kb-head .kb-title { color: #f7fbff; font-size: 30px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; }
   .kb-head .kb-subtitle { max-width: 620px; margin: 10px 0 0 57px; color: rgba(233, 243, 255, .7); font-size: 14px; line-height: 1.65; opacity: 1; }
-  .kb-head-right { flex: 0 0 auto; flex-wrap: nowrap; gap: 8px; padding: 8px 10px 8px 12px; border: 1px solid rgba(179, 216, 255, .25); border-radius: 14px; background: rgba(255, 255, 255, .075); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+  .kb-head-right { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-start; gap: 8px; max-width: 100%; min-width: 0; padding: 8px 10px 8px 12px; border: 1px solid rgba(179, 216, 255, .25); border-radius: 14px; background: rgba(255, 255, 255, .075); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
   .kb-head-right label { color: rgba(232, 243, 255, .62); font-size: 11px; font-weight: 500; }
   .kb-chip { border: 1px solid rgba(255, 255, 255, .14); border-radius: 8px; padding: 6px 10px; background: rgba(255, 255, 255, .09); color: #edf6ff; font-size: 12px; font-weight: 550; }
   .kb-open-browser { display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgba(179, 216, 255, .32); border-radius: 8px; padding: 6px 10px; background: rgba(143, 195, 244, .12); color: #f4f9ff; font-size: 12px; font-weight: 550; line-height: inherit; text-decoration: none; white-space: nowrap; cursor: pointer; }
@@ -1232,20 +1236,20 @@ window.__ModuleLoader__.load({
 
             !editing ? h('div', { className: 'kb-section' },
               h('div', { className: 'kb-field-grid' },
-                h('div', { className: 'kb-field-label' }, 'name'), h('div', { className: 'kb-field-value' }, entry.name || '—'),
-                h('div', { className: 'kb-field-label' }, 'description'), h('div', { className: 'kb-field-value' }, entry.description || '—'),
-                h('div', { className: 'kb-field-label' }, 'type'), h('div', { className: 'kb-field-value' }, CATEGORY_LABELS[entry.type] || entry.type || '—'),
-                h('div', { className: 'kb-field-label' }, 'created'), h('div', { className: 'kb-field-value' }, entry.created || '—'),
-                h('div', { className: 'kb-field-label' }, 'updated'), h('div', { className: 'kb-field-value' }, entry.updated || '—'),
-                h('div', { className: 'kb-field-label' }, 'blob sha'), h('div', { className: 'kb-field-value kb-mono' }, entry.sha || entry.blob_sha || '—')),
-              h('p', { className: 'kb-small kb-muted', style: { marginTop: '10px' } }, '最近提交成功后，这里显示新的 sha；修改前请先点「编辑」。')) : null,
+                h('div', { className: 'kb-field-label' }, '名称'), h('div', { className: 'kb-field-value' }, entry.name || '—'),
+                h('div', { className: 'kb-field-label' }, '摘要'), h('div', { className: 'kb-field-value' }, entry.description || '—'),
+                h('div', { className: 'kb-field-label' }, '分类'), h('div', { className: 'kb-field-value' }, CATEGORY_LABELS[entry.type] || entry.type || '—'),
+                h('div', { className: 'kb-field-label' }, '创建时间'), h('div', { className: 'kb-field-value' }, entry.created || '—'),
+                h('div', { className: 'kb-field-label' }, '更新时间'), h('div', { className: 'kb-field-value' }, entry.updated || '—'),
+                h('div', { className: 'kb-field-label' }, '文件 SHA'), h('div', { className: 'kb-field-value kb-mono' }, entry.sha || entry.blob_sha || '—')),
+              h('p', { className: 'kb-small kb-muted', style: { marginTop: '10px' } }, '最近提交成功后，这里显示新的 SHA；修改前请先点「编辑」。')) : null,
 
             h('div', { className: 'kb-section' },
               h('h4', { className: 'kb-section-title' }, '正文'),
               h('pre', { className: 'kb-block-text' }, entry.body || '')),
 
             h('div', { className: 'kb-section' },
-              h('h4', { className: 'kb-section-title' }, `Sources（${(entry.sources || []).length}）`),
+              h('h4', { className: 'kb-section-title' }, `来源引用（${(entry.sources || []).length}）`),
               h(SourceList, { sources: entry.sources })),
 
             entry.related && entry.related.length ? h('div', { className: 'kb-section' },
