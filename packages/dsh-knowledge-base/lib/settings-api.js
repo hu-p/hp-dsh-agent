@@ -1,4 +1,5 @@
 import { API_HEADER, API_PREFIX, KbError, errorPayload, isKbError } from './common.js'
+import { knowledgeWebPageUrl } from './web-page.js'
 
 const MAX_BODY_BYTES = 256 * 1024
 
@@ -48,8 +49,10 @@ async function readJsonBody(req) {
   return value
 }
 
-async function dispatch(service, action, payload) {
+async function dispatch(service, action, payload, ctx) {
   switch (action) {
+    case 'web_view_url':
+      return { url: knowledgeWebPageUrl(ctx) }
     case 'snapshot':
       return service.buildSnapshot(payload.day)
     case 'test_connection':
@@ -147,7 +150,7 @@ export function registerSettingsApi(ctx, service) {
             const body = await readJsonBody(req)
             const action = String(body.action || '')
             if (!action) throw new KbError('INVALID_REQUEST', '缺少 action 参数。')
-            const data = await dispatch(service, action, body)
+            const data = await dispatch(service, action, body, ctx)
             writeJson(res, 200, { ok: true, data })
           } catch (error) {
             const payload = isKbError(error)

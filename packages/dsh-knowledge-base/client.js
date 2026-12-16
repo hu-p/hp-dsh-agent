@@ -329,6 +329,9 @@ window.__ModuleLoader__.load({
   .kb-head-right { flex: 0 0 auto; flex-wrap: nowrap; gap: 8px; padding: 8px 10px 8px 12px; border: 1px solid rgba(179, 216, 255, .25); border-radius: 14px; background: rgba(255, 255, 255, .075); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
   .kb-head-right label { color: rgba(232, 243, 255, .62); font-size: 11px; font-weight: 500; }
   .kb-chip { border: 1px solid rgba(255, 255, 255, .14); border-radius: 8px; padding: 6px 10px; background: rgba(255, 255, 255, .09); color: #edf6ff; font-size: 12px; font-weight: 550; }
+  .kb-open-browser { display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgba(179, 216, 255, .32); border-radius: 8px; padding: 6px 10px; background: rgba(143, 195, 244, .12); color: #f4f9ff; font-size: 12px; font-weight: 550; line-height: inherit; text-decoration: none; white-space: nowrap; cursor: pointer; }
+  .kb-open-browser:hover { background: rgba(143, 195, 244, .24); text-decoration: none; }
+  .kb-open-browser:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
   .kb-dot { width: 7px; height: 7px; box-shadow: 0 0 0 3px rgba(74, 222, 128, .16); }
   .kb-dot--off { box-shadow: 0 0 0 3px rgba(148, 163, 184, .16); }
   .kb-head-right .kb-input { height: 32px; border-color: rgba(255, 255, 255, .16); border-radius: 8px; background: rgba(255, 255, 255, .96); color: #15243a; color-scheme: light; font-size: 12.5px; }
@@ -490,6 +493,11 @@ window.__ModuleLoader__.load({
     .kb-section { padding: 16px; }
     .kb-detail-pane > .kb-section { padding: 16px 0 0; }
     .kb-settings-block { padding: 18px 16px; }
+  }
+  @media (max-width: 980px) and (min-width: 761px) {
+    .kb-head { display: block; }
+    .kb-head .kb-subtitle { margin-left: 0; }
+    .kb-head-right { justify-content: flex-start; flex-wrap: wrap; width: fit-content; max-width: 100%; margin-top: 14px; border-radius: 12px; }
   }
 `
 
@@ -1611,7 +1619,8 @@ window.__ModuleLoader__.load({
             h('p', { style: { margin: '4px 0 0', whiteSpace: 'pre-wrap' } }, item.content)))) : null)
     }
 
-    function KnowledgeBasePage() {
+    function KnowledgeBasePage(props) {
+      const standalone = Boolean(props && props.standalone)
       const [snap, setSnap] = useState(null)
       const [loading, setLoading] = useState(true)
       const [loadError, setLoadError] = useState('')
@@ -1622,6 +1631,7 @@ window.__ModuleLoader__.load({
       const [selectedId, setSelectedId] = useState(null)
       const [candidateFilter, setCandidateFilter] = useState('active')
       const [viewDay, setViewDay] = useState('')
+      const [browserUrl, setBrowserUrl] = useState('')
       const pageRef = useRef(null)
 
       useEffect(() => {
@@ -1640,6 +1650,15 @@ window.__ModuleLoader__.load({
         }).catch((e) => { if (!cancelled) setLoadError(errorMessage(e)) }).finally(() => { if (!cancelled) setLoading(false) })
         return () => { cancelled = true }
       }, [])
+
+      useEffect(() => {
+        if (standalone) return undefined
+        let cancelled = false
+        callApi('web_view_url', {}).then((data) => {
+          if (!cancelled && data && data.url) setBrowserUrl(data.url)
+        }).catch(() => {})
+        return () => { cancelled = true }
+      }, [standalone])
 
       const reload = useCallback(async (day) => {
         const chosen = typeof day === 'string' && day ? day : viewDay
@@ -1714,6 +1733,12 @@ window.__ModuleLoader__.load({
             h('p', { className: 'kb-subtitle' }, '把每天的对话沉淀成可复用的知识。模型负责整理候选，你逐条确认后才会写入 GitHub。')),
           h('div', { className: 'kb-head-right' },
             h('span', { className: 'kb-chip' }, h('span', { className: `kb-dot ${safeSnap.connection ? '' : 'kb-dot--off'}` }), safeSnap.connection ? `GitHub · ${safeSnap.connection.owner}/${safeSnap.connection.repo}` : '未连接 GitHub'),
+            browserUrl ? h('a', { className: 'kb-open-browser', href: browserUrl, target: '_blank', rel: 'noopener noreferrer', title: '在浏览器新标签页中打开知识库' },
+              h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+                h('path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }),
+                h('polyline', { points: '15 3 21 3 21 9' }),
+                h('line', { x1: 10, y1: 14, x2: 21, y2: 3 })),
+              '在浏览器中打开') : null,
             h('label', { className: 'kb-small kb-muted' }, '日期 '),
             h('input', { className: 'kb-input', style: { width: '145px' }, type: 'date', value: viewDay || safeSnap.day || '', onChange: (e) => switchDay(e.target.value), 'aria-label': '查看日期' }))),
         h('div', { className: 'kb-tabs', role: 'tablist' },
@@ -1728,6 +1753,7 @@ window.__ModuleLoader__.load({
 
     return {
       name: 'dsh-knowledge-base-client',
+      KnowledgeBasePage,
       inject: ['slots'],
       apply(ctx) {
         ctx.slots.inject('main', () => ctx.slots.register({

@@ -1,6 +1,7 @@
 import { KnowledgeService } from './lib/service.js'
 import { openKnowledgeStore } from './lib/store.js'
 import { registerSettingsApi } from './lib/settings-api.js'
+import { registerWebPage } from './lib/web-page.js'
 
 export const name = 'dsh-knowledge-base'
 export const inject = ['tools', 'credentials', 'storage', 'sessionQuery', 'llm']
@@ -505,6 +506,7 @@ export async function apply(ctx, config = {}) {
   )
 
   disposers.push(registerSettingsApi(ctx, service))
+  disposers.push(registerWebPage(ctx))
 
   let disposed = false
   const timer = setInterval(() => {
