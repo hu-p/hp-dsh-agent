@@ -12,6 +12,7 @@ function sourceLine(source) {
 export function buildKnowledgeMarkdown(candidate, options = {}) {
   const created = options.created || candidate.day || ''
   const updated = options.updated || candidate.day || ''
+  const tags = normalizeTags(candidate.tags)
   const lines = [
     '---',
     `name: ${quoteYaml(candidate.title)}`,
@@ -19,6 +20,7 @@ export function buildKnowledgeMarkdown(candidate, options = {}) {
     `type: ${candidate.category}`,
     `created: ${created}`,
     `updated: ${updated}`,
+    ...(tags.length ? [`tags: ${JSON.stringify(tags)}`] : []),
     '---',
     '',
     `# ${candidate.title}`,
@@ -45,7 +47,7 @@ export function parseFrontmatter(content) {
     const key = line.slice(0, colon).trim()
     let value = line.slice(colon + 1).trim()
     try {
-      if (value.startsWith('"')) value = JSON.parse(value)
+      if (value.startsWith('"') || value.startsWith('[') || value.startsWith('{')) value = JSON.parse(value)
     } catch {
       // Keep the raw value when the model or a manual edit wrote bare YAML.
     }
@@ -86,6 +88,143 @@ function lexicalTokens(value) {
     for (let i = 0; i < run.length - 1; i += 1) grams.push(run.slice(i, i + 2))
   }
   return new Set([...ascii, ...grams])
+}
+
+export function normalizeTags(value) {
+  const source = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value.split(/[,，]/g)
+      : []
+  const tags = []
+  const seen = new Set()
+  for (const raw of source) {
+    const tag = String(raw || '').trim().replace(/^#/, '').slice(0, 24)
+    const key = tag.toLowerCase()
+    if (!tag || seen.has(key)) continue
+    seen.add(key)
+    tags.push(tag)
+    if (tags.length >= 12) break
+  }
+  return tags
+}
+
+export function searchKnowledgeItems(items, query, options = {}) {
+  const limit = Math.min(Math.max(Number(options.limit) || 10, 1), 50)
+  const needle = String(query || '').normalize('NFKC').trim().toLowerCase()
+  if (!needle) return []
+  const wanted = lexicalTokens(needle)
+  const scored = []
+  for (const item of items || []) {
+    const name = String(item.name || '')
+    const description = String(item.description || '')
+    const body = String(item.body || '')
+    const path = String(item.path || '')
+    const hay = `${name} ${description} ${body} ${path}`.toLowerCase()
+    const direct = hay.includes(needle)
+    let overlap = 0
+    for (const token of wanted) if (hay.includes(token)) overlap += 1
+    if (!direct && overlap === 0) continue
+    let score = overlap + (direct ? 5 : 0)
+    if (name.toLowerCase().includes(needle)) score += 20
+    if (description.toLowerCase().includes(needle)) score += 8
+    const index = hay.indexOf(needle)
+    const source = index >= 0 ? `${name} ${description} ${body}` : body
+    const raw = source.replace(/\s+/g, ' ').trim()
+    const at = raw.toLowerCase().indexOf(needle)
+    const from = Math.max(0, at - 32)
+    const excerpt = raw.slice(from, from + 150)
+    scored.push({
+      path: item.path,
+      name,
+      description,
+      type: item.type || '',
+      sha: item.sha || '',
+      score,
+      excerpt: excerpt.length < raw.length ? `…${excerpt}…` : excerpt,
+    })
+  }
+  scored.sort((a, b) => b.score - a.score || String(a.path).localeCompare(String(b.path)))
+  return scored.slice(0, limit)
+}
+
+/**
+ * Find neighboring entries from the local knowledge index. This is a
+ * deterministic, read-only “related knowledge” helper: it never visits the
+ * network and never writes GitHub. Its score is intentionally explainable so
+ * the UI can show why two entries are related.
+ */
+export function findRelatedKnowledgeItems(items, targetPath, options = {}) {
+  const limit = Math.min(Math.max(Number(options.limit) || 5, 1), 20)
+  const all = Array.isArray(items) ? items : []
+  const target = all.find((item) => item && item.path === targetPath)
+  if (!target) return []
+
+  const tokensOf = (item) => ({
+    name: lexicalTokens(item.name || ''),
+    description: lexicalTokens(item.description || ''),
+    tags: lexicalTokens((item.tags || []).join(' ')),
+    body: lexicalTokens(item.body || ''),
+  })
+  const a = tokensOf(target)
+  const sharedWith = (left, right) => [...left].filter((token) => right.has(token))
+  const related = []
+  for (const item of all) {
+    if (!item || !item.path || item.path === targetPath) continue
+    const b = tokensOf(item)
+    const sharedName = sharedWith(a.name, b.name)
+    const sharedDescription = sharedWith(a.description, b.description)
+    const sharedTags = sharedWith(a.tags, b.tags)
+    const sharedBody = sharedWith(a.body, b.body)
+    const score = sharedName.length * 5 + sharedTags.length * 4 + sharedDescription.length * 2 + sharedBody.length
+    if (score < 2) continue
+    const shared = [...new Set([...sharedName, ...sharedTags, ...sharedDescription, ...sharedBody])].slice(0, 5)
+    related.push({
+      path: item.path,
+      name: item.name || '',
+      description: item.description || '',
+      type: item.type || '',
+      tags: Array.isArray(item.tags) ? item.tags : [],
+      score,
+      reason: shared.length ? `共享关键词：${shared.join('、')}` : '内容相近',
+    })
+  }
+  related.sort((x, y) => y.score - x.score || String(x.path).localeCompare(String(y.path)))
+  return related.slice(0, limit)
+}
+
+export function buildKnowledgeHealth(items, options = {}) {
+  const all = Array.isArray(items) ? items : []
+  const staleDays = Number.isFinite(Number(options.staleDays)) ? Number(options.staleDays) : 90
+  const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now()
+  const byType = { personal: 0, procedure: 0, wiki: 0 }
+  const tagCounts = new Map()
+  let missingDescription = 0
+  let missingTags = 0
+  let stale = 0
+  for (const item of all) {
+    const type = String(item.type || '')
+    byType[type] = (byType[type] || 0) + 1
+    if (!String(item.description || '').trim()) missingDescription += 1
+    const tags = normalizeTags(item.tags)
+    if (!tags.length) missingTags += 1
+    for (const tag of tags) tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1)
+    const updatedMs = Date.parse(String(item.updated || ''))
+    if (Number.isFinite(updatedMs) && nowMs - updatedMs > staleDays * 86_400_000) stale += 1
+  }
+  const topTags = [...tagCounts.entries()]
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+    .slice(0, 8)
+  return {
+    total: all.length,
+    by_type: byType,
+    top_tags: topTags,
+    missing_description: missingDescription,
+    missing_tags: missingTags,
+    stale,
+    stale_days: staleDays,
+  }
 }
 
 export function scoreRecall(candidate, item) {
@@ -264,4 +403,56 @@ export function diffLines(before, after) {
 
 export function describeKnowledgePath(path) {
   return truncate(path, 180)
+}
+
+/**
+ * Parse a knowledge markdown file back into an editable entry. This is the
+ * inverse of buildKnowledgeMarkdown for files created by the plugin; for a
+ * manually-written file it degrades gracefully (missing sections become '').
+ */
+export function parseKnowledgeEntryContent(content) {
+  const text = String(content || '')
+  const frontmatter = parseFrontmatter(text)
+  const end = text.indexOf('\n---', 4)
+  let rest = end >= 0 ? text.slice(end + 4) : text
+  rest = rest.replace(/^\s*\n/, '')
+  const lines = rest.split('\n')
+  if (lines[0] && lines[0].startsWith('# ')) lines.shift()
+  while (lines[0] === '') lines.shift()
+  let bodyPart = lines.join('\n')
+  let sourcePart = ''
+  const marker = '\n## Sources\n'
+  const markerIndex = bodyPart.indexOf(marker)
+  if (markerIndex >= 0) {
+    sourcePart = bodyPart.slice(markerIndex + marker.length)
+    bodyPart = bodyPart.slice(0, markerIndex)
+  } else if (bodyPart.startsWith('## Sources\n')) {
+    sourcePart = bodyPart.slice('## Sources\n'.length)
+    bodyPart = ''
+  }
+  const body = bodyPart.replace(/\s+$/, '')
+  const sources = []
+  let current = null
+  for (const line of sourcePart.split('\n')) {
+    const match = /^- 会话 `([^`]*)` · 消息 `([^`]*)` · (.*)$/.exec(line)
+    if (match) {
+      if (current) sources.push(current)
+      current = { session_id: match[1], message_id: match[2], message_time: match[3].trim(), quote: [] }
+    } else if (current && line.toLowerCase().startsWith('  > ')) {
+      current.quote.push(line.slice(4))
+    }
+  }
+  if (current) sources.push(current)
+  for (const source of sources) source.quote = source.quote.join('\n').trim()
+  return {
+    name: String(frontmatter.name || ''),
+    description: String(frontmatter.description || ''),
+    type: String(frontmatter.type || ''),
+    created: String(frontmatter.created || ''),
+    updated: String(frontmatter.updated || ''),
+    tags: normalizeTags(frontmatter.tags),
+    body,
+    sources,
+    frontmatter,
+  }
 }

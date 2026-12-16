@@ -1,4 +1,5 @@
 import { KbError, clone, nowIso } from './common.js'
+import { emptyDeveloperProfile, normalizeDeveloperProfile } from './developer-profile.js'
 
 export const STORAGE_DESCRIPTOR = {
   name: 'dsh_knowledge_base',
@@ -43,6 +44,8 @@ export function defaultState(config = {}) {
     audits: {},
     writeOps: {},
     knowledgeIndex: null,
+    entryChanges: {},
+    developerProfile: emptyDeveloperProfile(),
     scheduler: { lastRunDay: '' },
   }
 }
@@ -131,6 +134,8 @@ export async function openKnowledgeStore(ctx, config = {}) {
       const loaded = await unit.loadAll()
       const raw = loaded?.tables?.state?.state
       const state = raw && typeof raw === 'object' ? raw : defaultState(config)
+      if (!state.entryChanges || typeof state.entryChanges !== 'object') state.entryChanges = {}
+      state.developerProfile = normalizeDeveloperProfile(state.developerProfile)
       if (!raw) {
         await unit.putRecord('state', 'state', state)
       }

@@ -152,7 +152,18 @@ export class GitHubClient {
     }
     const sha = branch?.commit?.sha
     if (!sha) throw new KbError('GITHUB_ERROR', 'GitHub 分支响应缺少 commit.sha，无法读取知识库目录。')
-    const tree = await this.request('GET', this.repoApiPath(`/git/trees/${encodeURIComponent(sha)}?recursive=1`))
+    let tree
+    try {
+      tree = await this.request('GET', this.repoApiPath(`/git/trees/${encodeURIComponent(sha)}?recursive=1`))
+    } catch (error) {
+      if (error?.code === 'NOT_FOUND') {
+        // A repository whose last file was deleted still has a branch, but its
+        // latest commit points at Git's empty tree. GitHub answers 404 for
+        // that tree instead of returning an empty `tree` array.
+        return { branchSha: sha, items: [], truncated: false, isEmpty: true }
+      }
+      throw error
+    }
     const prefix = this.rootDir ? `${this.rootDir}/` : ''
     const entries = Array.isArray(tree?.tree) ? tree.tree : []
     const items = entries
@@ -205,6 +216,27 @@ export class GitHubClient {
       commitUrl: data.commit.html_url || '',
       fileSha: data.content?.sha || '',
       fileUrl: data.content?.html_url || this.blobUrl(path),
+    }
+  }
+
+  async deleteFile(path, options = {}) {
+    if (!options.expectedSha) {
+      throw new KbError('VALIDATION_ERROR', `删除 ${path} 需要提供当前文件的 sha。请刷新知识库后重试。`)
+    }
+    const data = await this.request('DELETE', this.contentPath(path), {
+      body: {
+        message: String(options.message || 'docs(kb): delete knowledge entry'),
+        sha: options.expectedSha,
+        branch: this.branch,
+      },
+    })
+    if (!data?.commit?.sha) {
+      throw new KbError('GITHUB_ERROR', `GitHub 未返回 ${path} 的删除 commit 信息，无法确认删除结果。请到仓库检查。`)
+    }
+    return {
+      path,
+      commitSha: data.commit.sha,
+      commitUrl: data.commit.html_url || '',
     }
   }
 }

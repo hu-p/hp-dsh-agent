@@ -79,6 +79,9 @@ export async function apply(ctx, config = {}) {
                 revision: snapshot.latestBatch.revision,
                 summary: snapshot.latestBatch.summary,
                 candidate_ids: snapshot.latestBatch.candidate_ids,
+                dialogue_overview: snapshot.latestBatch.dialogue_overview || [],
+                open_questions: snapshot.latestBatch.open_questions || [],
+                context_counts: snapshot.latestBatch.context_counts || null,
                 created_at: snapshot.latestBatch.created_at,
               }
             : null,
@@ -110,6 +113,9 @@ export async function apply(ctx, config = {}) {
           candidates: (result.candidates || []).map(compactCandidate),
           messageCount: result.messageCount,
           sessionCount: result.sessionCount,
+          contextCounts: result.contextCounts || null,
+          dialogueOverview: result.dialogue_overview || [],
+          openQuestions: result.open_questions || [],
           warnings: result.warnings || [],
         }
       },
@@ -219,6 +225,246 @@ export async function apply(ctx, config = {}) {
       description: '重试一个 write_failed 候选的同一步骤写入。',
       parameters: { candidate_id: { type: 'string', required: true, description: '处于 write_failed 状态的候选条目 ID。' } },
       execute: async (args = {}) => service.retryWrite(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'knowledge_search',
+      description: '检索知识库条目。返回独立的标题、摘要、正文片段与路径；知识条目本身自包含，不依赖原会话。只读。',
+      parameters: {
+        query: { type: 'string', required: true, description: '要查的知识主题或关键词。' },
+        limit: { type: 'number', description: '最多返回条数，默认 10，最大 50。' },
+        type: { type: 'string', description: '可选分类：personal、procedure 或 wiki。' },
+      },
+      execute: async (args = {}) => service.searchKnowledge(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'knowledge_entry_get',
+      description: '读取知识库仓库中一个已写入条目的完整正文、frontmatter、Sources 与 blob sha，供在插件内查看或编辑。',
+      parameters: { path: { type: 'string', required: true, description: '知识条目的仓库路径，如 wiki/example.md。' } },
+      execute: async (args = {}) => service.getKnowledgeEntry(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'knowledge_entry_save',
+      description: '保存对已写入知识条目的编辑：用读取时的 base_sha 做乐观锁，写一条 commit、EntryChange 和审计。写入 GitHub 前须经用户明确确认。',
+      parameters: {
+        path: { type: 'string', required: true, description: '知识条目的仓库路径。' },
+        base_sha: { type: 'string', required: true, description: '读取时拿到的 blob sha。' },
+        name: { type: 'string', required: true, description: '条目标题，1-60 字。' },
+        description: { type: 'string', required: true, description: '条目摘要，1-120 字。' },
+        body: { type: 'string', required: true, description: '条目正文，1-12000 字。' },
+        category: { type: 'string', description: '可选分类：personal、procedure 或 wiki。' },
+        tags: { type: 'array', items: { type: 'string' }, description: '可选标签数组，最多 12 个。' },
+      },
+      execute: async (args = {}) => service.saveKnowledgeEntry(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'knowledge_entry_delete',
+      description: '删除一个已写入知识条目：用读取时的 base_sha 做乐观锁，向 GitHub 写一条删除 commit，并从本地知识索引移除、记录审计。删除前须经用户明确确认。',
+      parameters: {
+        path: { type: 'string', required: true, description: '知识条目的仓库路径。' },
+        base_sha: { type: 'string', required: true, description: '读取时拿到的 blob sha。' },
+      },
+      execute: async (args = {}) => service.deleteKnowledgeEntry(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'knowledge_entry_archive',
+      description: '归档一个知识条目（本地隐藏，不删除 GitHub 文件）。可在知识库中恢复。',
+      parameters: {
+        path: { type: 'string', required: true, description: '知识条目的仓库路径。' },
+        reason: { type: 'string', description: '可选归档原因。' },
+      },
+      execute: async (args = {}) => service.archiveKnowledgeEntry(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'knowledge_entry_restore',
+      description: '恢复一个已归档的知识条目。',
+      parameters: { path: { type: 'string', required: true, description: '知识条目的仓库路径。' } },
+      execute: async (args = {}) => service.restoreKnowledgeEntry(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'knowledge_entry_changes',
+      description: '查看已写入知识条目的 EntryChange 修改历史（修改前后内容、sha 与 commit）。只读。',
+      parameters: { path: { type: 'string', description: '可选，知识条目路径；不传返回全部。' } },
+      execute: async (args = {}) => service.listKnowledgeEntryChanges(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'knowledge_health',
+      description: '查看知识库体检：条目总数、分类分布、高频标签、缺摘要/缺标签/长期未更新数量。只读。',
+      parameters: {},
+      execute: async () => service.knowledgeHealth(),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'developer_profile_list',
+      description: '查看已确认的用户长期画像：组件使用偏好、业务逻辑与不总结边界。只读。',
+      parameters: {},
+      execute: async () => service.listDeveloperProfile(),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'developer_profile_save',
+      description: '新增或编辑一条用户长期画像（用户确认后）。kind 为 component_preference、business_logic 或 summary_exclusion。',
+      parameters: {
+        item_id: { type: 'string', description: '可选；编辑已有画像时传它的 item_id。' },
+        kind: { type: 'string', description: '画像类型：component_preference | business_logic | summary_exclusion。' },
+        title: { type: 'string', description: '画像标题，1-120 字。' },
+        content: { type: 'string', description: '画像内容，1-2000 字。' },
+        tags: { type: 'array', items: { type: 'string' }, description: '可选标签数组，最多 12 个。' },
+        status: { type: 'string', description: '可选：active 或 archived。' },
+      },
+      execute: async (args = {}) => service.saveDeveloperProfileItem(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'developer_profile_delete',
+      description: '删除一条用户长期画像。会写审计记录。',
+      parameters: { item_id: { type: 'string', required: true, description: '要删除的画像 item_id。' } },
+      execute: async (args = {}) => service.deleteDeveloperProfileItem(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'developer_profile_document_save',
+      description: '保存用户画像 Markdown 文档（覆盖式）；只在用户明确确认后调用。保存前一个版本进入历史。',
+      parameters: {
+        document: { type: 'string', required: true, description: '用户画像 Markdown 文档，1-20000 字。' },
+      },
+      execute: async (args = {}) => service.saveDeveloperProfileDocument(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'developer_profile_document_restore',
+      description: '恢复用户画像文档的一个历史版本（用户确认后调用）。',
+      parameters: { history_id: { type: 'string', required: true, description: '画像文档历史版本 ID。' } },
+      execute: async (args = {}) => service.restoreDeveloperProfileDocument(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'developer_profile_draft_create',
+      description: '从用户对话中明确表达的长期偏好创建一条待确认的用户画像草稿。只创建草稿，不写入正式画像，须由用户在「用户画像」页确认。',
+      parameters: {
+        kind: { type: 'string', description: 'component_preference | business_logic | summary_exclusion；可从候选沉淀时省略。' },
+        title: { type: 'string', description: '画像标题，1-120 字。' },
+        content: { type: 'string', description: '画像内容，1-2000 字。' },
+        tags: { type: 'array', items: { type: 'string' }, description: '可选标签数组，最多 12 个。' },
+        candidate_id: { type: 'string', description: '可选：从候选详情沉淀时传候选 ID，由服务端复用候选内容。' },
+      },
+      execute: async (args = {}) => service.createDeveloperProfileDraft(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'developer_profile_draft_confirm',
+      description: '确认一条待确认的用户画像草稿，并转成正式画像。须用户在界面中明确确认后由 UI 调用。',
+      parameters: { draft_id: { type: 'string', required: true, description: '画像草稿 ID。' } },
+      execute: async (args = {}) => service.confirmDeveloperProfileDraft(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'developer_profile_draft_reject',
+      description: '拒绝一条待确认的用户画像草稿。',
+      parameters: { draft_id: { type: 'string', required: true, description: '画像草稿 ID。' } },
+      execute: async (args = {}) => service.rejectDeveloperProfileDraft(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'knowledge_related',
+      description: '基于本地知识索引查找一个知识条目的相关条目（共享关键词与评分）。只读、不联网。',
+      parameters: {
+        path: { type: 'string', required: true, description: '知识条目路径。' },
+        limit: { type: 'number', description: '最多返回条数，默认 5，最大 20。' },
+      },
+      execute: async (args = {}) => service.relatedKnowledge(args),
+    },
+    disposers,
+  )
+
+  registerTool(
+    ctx,
+    {
+      name: 'knowledge_create_entry',
+      description: '在 GitHub 知识库中手动新建一个知识条目。写入前须经用户明确确认；会记一条 EntryChange 与审计。',
+      parameters: {
+        name: { type: 'string', required: true, description: '条目标题，1-60 字。' },
+        description: { type: 'string', required: true, description: '条目摘要，1-120 字。' },
+        body: { type: 'string', required: true, description: 'Markdown 正文，1-12000 字。' },
+        category: { type: 'string', description: '分类：personal、procedure 或 wiki，默认 wiki。' },
+        tags: { type: 'array', items: { type: 'string' }, description: '可选标签数组，最多 12 个。' },
+      },
+      execute: async (args = {}) => service.createKnowledgeEntry(args),
     },
     disposers,
   )

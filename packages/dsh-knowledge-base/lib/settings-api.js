@@ -62,6 +62,42 @@ async function dispatch(service, action, payload) {
       return service.generateSummary(payload)
     case 'edit_candidate':
       return service.editCandidate(payload)
+    case 'knowledge_entry_get':
+      return service.getKnowledgeEntry(payload)
+    case 'knowledge_entry_save':
+      return service.saveKnowledgeEntry(payload)
+    case 'knowledge_entry_delete':
+      return service.deleteKnowledgeEntry(payload)
+    case 'knowledge_entry_changes':
+      return service.listKnowledgeEntryChanges(payload)
+    case 'knowledge_search':
+      return service.searchKnowledge(payload)
+    case 'knowledge_health':
+      return service.knowledgeHealth()
+    case 'developer_profile_list':
+      return service.listDeveloperProfile()
+    case 'developer_profile_save':
+      return service.saveDeveloperProfileItem(payload)
+    case 'developer_profile_delete':
+      return service.deleteDeveloperProfileItem(payload)
+    case 'developer_profile_document_save':
+      return service.saveDeveloperProfileDocument(payload)
+    case 'developer_profile_document_restore':
+      return service.restoreDeveloperProfileDocument(payload)
+    case 'developer_profile_draft_create':
+      return service.createDeveloperProfileDraft(payload)
+    case 'developer_profile_draft_confirm':
+      return service.confirmDeveloperProfileDraft(payload)
+    case 'developer_profile_draft_reject':
+      return service.rejectDeveloperProfileDraft(payload)
+    case 'knowledge_related':
+      return service.relatedKnowledge(payload)
+    case 'knowledge_create_entry':
+      return service.createKnowledgeEntry(payload)
+    case 'knowledge_entry_archive':
+      return service.archiveKnowledgeEntry(payload)
+    case 'knowledge_entry_restore':
+      return service.restoreKnowledgeEntry(payload)
     case 'approve_candidate':
       return service.approveCandidate(payload)
     case 'approve_as_new':
@@ -74,6 +110,10 @@ async function dispatch(service, action, payload) {
       return service.rejectCandidate(payload)
     case 'ignore_candidate':
       return service.ignoreCandidate(payload)
+    case 'bulk_reject_candidates':
+      return service.bulkRejectCandidates(payload)
+    case 'defer_candidate':
+      return service.deferCandidate(payload)
     case 'refresh_index':
       return service.refreshKnowledgeIndex()
     case 'tick_scheduler':

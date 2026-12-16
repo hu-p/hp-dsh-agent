@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-knowledge-base",
-  "version": "0.1.0",
+  "version": "0.8.0",
   "description": "DeepSeek Harness 知识库插件：从当日对话生成候选，经用户逐条审批后写入 GitHub 仓库。",
   "repository": {
     "type": "git",
@@ -23,6 +23,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "README.md",
+    "docs",
     "icon.svg"
   ],
   "engines": {

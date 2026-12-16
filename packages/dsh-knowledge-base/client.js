@@ -9,6 +9,7 @@ window.__ModuleLoader__.load({
     const API_HEADER = 'x-dsh-kb-request'
     const ACTIVE_STATUSES = ['pending_review', 'merge_pending', 'write_pending', 'write_failed', 'conflict']
     const CATEGORY_LABELS = { personal: '个人', procedure: '流程', wiki: '知识', unclassified: '未分类' }
+    const ROLE_LABELS = { user: '用户提问', assistant: '助手回答', tool: '工具证据' }
     const STATUS_META = {
       pending_review: ['待审批', 'warn'],
       merge_pending: ['待确认合并', 'warn'],
@@ -20,6 +21,7 @@ window.__ModuleLoader__.load({
       rejected: ['已拒绝', 'muted'],
       ignored: ['已忽略', 'muted'],
       superseded: ['已替换', 'muted'],
+      deleted: ['已删除', 'muted'],
     }
     const FILTERS = [
       ['active', '待处理'],
@@ -32,7 +34,9 @@ window.__ModuleLoader__.load({
       ['merged', '已合并'],
       ['rejected', '已拒绝'],
       ['ignored', '已忽略'],
+      ['deleted', '已删除'],
     ]
+    const matchesCandidateFilter = (candidate, filter) => filter === 'all' || (filter === 'active' ? ACTIVE_STATUSES.includes(candidate.status) : candidate.status === filter)
 
     const CSS = `
 .kb-page { width: 100%; max-width: 1120px; box-sizing: border-box; color: var(--dsw-alias-label-primary, #1f2329); font-size: 13px; line-height: 1.5; padding: 4px 0 40px; flex: 1 1 0; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 22%, transparent) transparent; }
@@ -409,9 +413,67 @@ window.__ModuleLoader__.load({
   .kb-table td { padding: 11px 14px; }
   .kb-table tbody tr:hover { background: var(--kb-soft); }
   .kb-quote { border-left-color: var(--kb-accent); }
+  .kb-context-block { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--kb-line); border-radius: 12px; background: var(--kb-soft); }
+  .kb-context-block .kb-section-title { margin-bottom: 8px; font-size: 13px; }
+  .kb-context-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--kb-line); }
+  .kb-context-row:first-of-type { border-top: 0; padding-top: 0; }
+  .kb-context-status { flex: 0 0 auto; border-radius: 999px; padding: 1px 8px; font-size: 11px; line-height: 19px; white-space: nowrap; }
+  .kb-context-status--ok { color: #15803d; background: rgba(22,163,74,.11); }
+  .kb-context-status--open { color: #b45309; background: rgba(245,158,11,.14); }
+  .kb-context-copy { min-width: 0; line-height: 1.55; }
+  .kb-source-role { display: inline-block; border-radius: 999px; padding: 0 6px; background: var(--kb-soft-strong); font-size: 11px; line-height: 18px; }
+  .kb-link-button { border: 0; padding: 0; background: transparent; cursor: pointer; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+  .kb-entry-detail { margin-top: 2px; }
+  .kb-history-item { border-top: 1px solid var(--kb-line); padding: 10px 0; }
+  .kb-history-item:first-of-type { border-top: 0; }
+  .kb-history-item > summary { cursor: pointer; font-size: 12px; }
+
+  .kb-md-editor { border: 1px solid var(--kb-line-strong); border-radius: 12px; overflow: hidden; background: color-mix(in srgb, currentColor 1%, transparent); }
+  .kb-md-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--kb-line); background: var(--kb-soft); }
+  .kb-md-tabs { display: inline-flex; align-items: center; gap: 3px; padding: 2px; border-radius: 8px; background: color-mix(in srgb, currentColor 5%, transparent); }
+  .kb-md-tab { border: 0; border-radius: 6px; padding: 5px 10px; color: inherit; background: transparent; font: inherit; font-size: 12px; font-weight: 600; opacity: .62; cursor: pointer; }
+  .kb-md-tab--active { background: var(--kb-soft-strong); opacity: 1; }
+  .kb-md-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 7px 10px; border-bottom: 1px solid var(--kb-line); }
+  .kb-md-tool { border: 1px solid var(--kb-line); border-radius: 6px; padding: 3px 8px; color: inherit; background: transparent; font: inherit; font-size: 12px; line-height: 1.5; cursor: pointer; }
+  .kb-md-tool:hover { background: var(--kb-soft-strong); border-color: var(--kb-line-strong); }
+  .kb-md-editor .kb-md-textarea { display: block; width: 100%; min-height: 340px; border: 0; border-radius: 0; padding: 13px 15px; background: transparent; color: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.7; resize: vertical; outline: none; }
+  .kb-md-editor .kb-md-textarea:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--kb-accent) 35%, transparent); }
+  .kb-md-preview { min-height: 340px; padding: 16px 18px; line-height: 1.75; overflow-wrap: anywhere; }
+  .kb-md-preview h1, .kb-md-preview h2, .kb-md-preview h3, .kb-md-preview h4 { margin: 0.9em 0 0.35em; line-height: 1.35; }
+  .kb-md-preview h1 { font-size: 22px; }
+  .kb-md-preview h2 { font-size: 18px; }
+  .kb-md-preview h3, .kb-md-preview h4 { font-size: 15px; }
+  .kb-md-preview > :first-child { margin-top: 0; }
+  .kb-md-preview > :last-child { margin-bottom: 0; }
+  .kb-md-preview p { margin: 0 0 .8em; }
+  .kb-md-preview ul, .kb-md-preview ol { margin: .3em 0 .8em; padding-left: 1.55em; }
+  .kb-md-preview blockquote { margin: .6em 0; padding: 4px 0 4px 12px; border-left: 3px solid var(--kb-accent); color: color-mix(in srgb, currentColor 72%, transparent); }
+  .kb-md-preview hr { border: 0; border-top: 1px solid var(--kb-line); margin: 1em 0; }
+  .kb-md-preview .kb-md-code { margin: .6em 0; padding: 12px 14px; border-radius: 8px; background: color-mix(in srgb, currentColor 5%, transparent); overflow-x: auto; font-size: 12px; line-height: 1.6; }
+  .kb-md-preview .kb-md-inline-code { border-radius: 4px; padding: 1px 5px; background: color-mix(in srgb, currentColor 6%, transparent); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; }
+  .kb-md-preview a { color: var(--kb-accent); text-decoration: underline; text-underline-offset: 2px; }
+  .kb-danger-zone { border: 1px solid color-mix(in srgb, #dc2626 38%, var(--kb-line)); border-radius: 12px; background: color-mix(in srgb, #dc2626 4%, transparent); }
+  .kb-danger-zone .kb-section-title { color: #b91c1c; }
+  .kb-danger-zone p { margin: 5px 0 10px; }
+
+  /* Candidate approval: keep the page itself fixed; the list and detail cards scroll independently. */
+  .kb-page--fit { display: flex; flex-direction: column; overflow-y: hidden; padding-bottom: 18px; }
+  .kb-page--fit > .kb-head, .kb-page--fit > .kb-tabs { flex: 0 0 auto; }
+  .kb-page--fit .kb-candidate-layout { flex: 1 1 0; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+  .kb-page--fit .kb-list-pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .kb-page--fit .kb-list-head { flex: 0 0 auto; }
+  .kb-page--fit .kb-candidate-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 22%, transparent) transparent; }
+  .kb-page--fit .kb-candidate-list::-webkit-scrollbar, .kb-page--fit .kb-detail-pane::-webkit-scrollbar { width: 8px; }
+  .kb-page--fit .kb-candidate-list::-webkit-scrollbar-thumb, .kb-page--fit .kb-detail-pane::-webkit-scrollbar-thumb { background: color-mix(in srgb, currentColor 20%, transparent); border-radius: 999px; }
+  .kb-page--fit .kb-detail-pane { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 22%, transparent) transparent; }
+  .kb-tab-pane { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .kb-tab-pane--scroll { max-height: calc(100vh - 300px); overflow-y: auto; overscroll-behavior: contain; padding: 20px 22px; border: 1px solid var(--kb-line); border-radius: 16px; background: var(--kb-soft); scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 22%, transparent) transparent; }
+  .kb-tab-pane--scroll::-webkit-scrollbar { width: 8px; }
+  .kb-tab-pane--scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, currentColor 20%, transparent); border-radius: 999px; }
 
   @media (max-width: 980px) {
     .kb-candidate-layout { grid-template-columns: 1fr; }
+    .kb-page--fit .kb-candidate-layout { grid-template-rows: minmax(180px, 32vh) minmax(0, 1fr); }
     .kb-detail-pane { padding: 20px; }
   }
   @media (max-width: 760px) {
@@ -528,11 +590,14 @@ window.__ModuleLoader__.load({
       return h('ol', { className: 'kb-source-list' }, sources.map((source, index) =>
         h('li', { key: index, className: 'kb-source-item' },
           h('div', { className: 'kb-source-head' },
+            source.message_role ? h('span', { className: 'kb-source-role' }, ROLE_LABELS[source.message_role] || source.message_role) : null,
+            source.message_role ? ' · ' : '',
             h('span', { className: 'kb-mono' }, source.session_id || '—'),
             ' · ',
             h('span', { className: 'kb-mono' }, source.message_id || '—'),
             ' · ',
-            h('span', null, fmtTime(source.message_time))),
+            h('span', null, fmtTime(source.message_time)),
+            source.turn !== undefined ? ` · 轮次 ${source.turn}${source.step !== undefined ? ` / 步骤 ${source.step}` : ''}` : ''),
           h('blockquote', { className: 'kb-quote' }, source.quote || ''))))
     }
 
@@ -542,6 +607,162 @@ window.__ModuleLoader__.load({
       return h('pre', { className: 'kb-diff' }, list.map((line, index) =>
         h('span', { key: index, className: `kb-diff-line ${line.type === 'add' ? 'kb-diff-add' : line.type === 'del' || line.type === 'remove' ? 'kb-diff-del' : ''}` },
           (line.type === 'add' ? '+ ' : line.type === 'del' || line.type === 'remove' ? '- ' : '  ') + (line.text || ''))))
+    }
+
+    function renderInlineMarkdown(text) {
+      const source = String(text || '')
+      const parts = source.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g)
+      return parts.map((part, index) => {
+        if (!part) return null
+        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+          return h('strong', { key: index }, part.slice(2, -2))
+        }
+        if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+          return h('code', { key: index, className: 'kb-md-inline-code' }, part.slice(1, -1))
+        }
+        if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+          return h('em', { key: index }, part.slice(1, -1))
+        }
+        const link = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/)
+        if (link) {
+          const url = link[2].trim()
+          if (/^(https?:|mailto:|#|\/)/i.test(url)) {
+            return h('a', { key: index, href: url, target: '_blank', rel: 'noreferrer' }, link[1])
+          }
+          return h('span', { key: index }, part)
+        }
+        return part
+      }).filter(Boolean)
+    }
+
+    function renderMarkdownBlocks(text) {
+      const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n')
+      const blocks = []
+      let i = 0
+      let key = 0
+      const isBlockStart = (line) => /^\s{0,3}(#{1,4}\s|>|[-*+]\s|\d+\.\s|```|---+\s*$)/.test(line)
+      while (i < lines.length) {
+        const line = lines[i]
+        if (!line.trim()) { i += 1; continue }
+        if (/^\s{0,3}```/.test(line)) {
+          const language = line.trim().slice(3).trim()
+          const code = []
+          i += 1
+          while (i < lines.length && !/^\s{0,3}```/.test(lines[i])) { code.push(lines[i]); i += 1 }
+          if (i < lines.length) i += 1
+          blocks.push(h('pre', { key: key++, className: 'kb-md-code' }, h('code', null, code.join('\n'))))
+          if (language) blocks[blocks.length - 1] = h('pre', { key: blocks[blocks.length - 1].key, className: 'kb-md-code', 'data-language': language }, h('code', null, code.join('\n')))
+          continue
+        }
+        const heading = line.match(/^(#{1,4})\s+(.*)$/)
+        if (heading) {
+          blocks.push(h(`h${heading[1].length}`, { key: key++ }, renderInlineMarkdown(heading[2])))
+          i += 1
+          continue
+        }
+        if (/^\s{0,3}[-*+]\s+/.test(line)) {
+          const items = []
+          while (i < lines.length && /^\s{0,3}[-*+]\s+/.test(lines[i])) {
+            items.push(h('li', { key: key++ }, renderInlineMarkdown(lines[i].replace(/^\s{0,3}[-*+]\s+/, ''))))
+            i += 1
+          }
+          blocks.push(h('ul', { key: key++ }, items))
+          continue
+        }
+        if (/^\s{0,3}\d+\.\s+/.test(line)) {
+          const items = []
+          while (i < lines.length && /^\s{0,3}\d+\.\s+/.test(lines[i])) {
+            items.push(h('li', { key: key++ }, renderInlineMarkdown(lines[i].replace(/^\s{0,3}\d+\.\s+/, ''))))
+            i += 1
+          }
+          blocks.push(h('ol', { key: key++ }, items))
+          continue
+        }
+        if (/^\s{0,3}>/.test(line)) {
+          const quote = []
+          while (i < lines.length && /^\s{0,3}>/.test(lines[i])) {
+            quote.push(lines[i].replace(/^\s{0,3}>\s?/, ''))
+            i += 1
+          }
+          blocks.push(h('blockquote', { key: key++ }, renderInlineMarkdown(quote.join(' '))))
+          continue
+        }
+        if (/^\s{0,3}---+?\s*$/.test(line)) {
+          blocks.push(h('hr', { key: key++ }))
+          i += 1
+          continue
+        }
+        const paragraph = []
+        while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i])) { paragraph.push(lines[i].trim()); i += 1 }
+        blocks.push(h('p', { key: key++ }, renderInlineMarkdown(paragraph.join(' '))))
+      }
+      return blocks
+    }
+
+    function MarkdownEditor({ value, onChange, maxLength = 12000 }) {
+      const [mode, setMode] = useState('edit')
+      const textareaRef = useRef(null)
+      const text = String(value || '')
+      const preview = useMemo(() => renderMarkdownBlocks(text), [text])
+
+      const wrap = (before, after, placeholder) => {
+        const element = textareaRef.current
+        const source = String(value || '')
+        const start = element && Number.isInteger(element.selectionStart) ? element.selectionStart : source.length
+        const end = element && Number.isInteger(element.selectionEnd) ? element.selectionEnd : source.length
+        const chosen = source.slice(start, end) || placeholder
+        onChange(source.slice(0, start) + before + chosen + after + source.slice(end))
+        setTimeout(() => {
+          const target = textareaRef.current
+          if (!target) return
+          target.focus()
+          target.setSelectionRange(start + before.length, start + before.length + chosen.length)
+        }, 0)
+      }
+
+      const prefixLines = (prefix) => {
+        const element = textareaRef.current
+        const source = String(value || '')
+        const rawStart = element && Number.isInteger(element.selectionStart) ? element.selectionStart : source.length
+        const rawEnd = element && Number.isInteger(element.selectionEnd) ? element.selectionEnd : rawStart
+        const lineStart = source.lastIndexOf('\n', Math.max(0, rawStart - 1)) + 1
+        const nextNewline = source.indexOf('\n', rawEnd)
+        const lineEnd = nextNewline === -1 ? source.length : nextNewline
+        const chosen = source.slice(lineStart, lineEnd) || ''
+        const changed = chosen.split('\n').map((line) => `${prefix}${line}`).join('\n')
+        onChange(source.slice(0, lineStart) + changed + source.slice(lineEnd))
+        setTimeout(() => { if (textareaRef.current) textareaRef.current.focus() }, 0)
+      }
+
+      const tools = [
+        ['B', '加粗（**文字**）', () => wrap('**', '**', '加粗文字')],
+        ['I', '斜体（*文字*）', () => wrap('*', '*', '斜体文字')],
+        ['H2', '二级标题（## 标题）', () => prefixLines('## ')],
+        ['列表', '无序列表（- 条目）', () => prefixLines('- ')],
+        ['编号', '有序列表（1. 条目）', () => prefixLines('1. ')],
+        ['引用', '引用（> 文字）', () => prefixLines('> ')],
+        ['代码', '行内代码（`code`）', () => wrap('`', '`', 'code')],
+        ['代码块', '代码块（```）', () => wrap('```\n', '\n```', '在此输入代码')],
+        ['链接', '链接（[文字](https://…)）', () => wrap('[', '](https://example.com)', '链接文字')],
+      ]
+
+      return h('div', { className: 'kb-md-editor' },
+        h('div', { className: 'kb-md-top' },
+          h('div', { className: 'kb-md-tabs', role: 'tablist', 'aria-label': '正文编辑模式' },
+            h('button', { type: 'button', role: 'tab', 'aria-selected': mode === 'edit', className: `kb-md-tab ${mode === 'edit' ? 'kb-md-tab--active' : ''}`, onClick: () => setMode('edit') }, 'Markdown 编辑'),
+            h('button', { type: 'button', role: 'tab', 'aria-selected': mode === 'preview', className: `kb-md-tab ${mode === 'preview' ? 'kb-md-tab--active' : ''}`, onClick: () => setMode('preview') }, '预览')),
+          h('span', { className: 'kb-small kb-muted' }, `${text.length} / ${maxLength} 字`)),
+        mode === 'edit'
+          ? h('div', null,
+              h('div', { className: 'kb-md-toolbar', role: 'toolbar', 'aria-label': 'Markdown 格式工具' },
+                tools.map(([label, title, action]) => h('button', { key: label, type: 'button', className: 'kb-md-tool', title, onClick: action }, label))),
+              h('textarea', {
+                ref: textareaRef, className: 'kb-textarea kb-md-textarea', rows: 18, value: text, placeholder: '在这里写 Markdown 正文…',
+                'aria-label': 'Markdown 正文', spellCheck: false, onChange: (e) => onChange(e.target.value),
+              }))
+          : h('div', { className: 'kb-md-preview kb-md-render', 'aria-label': 'Markdown 预览' },
+              preview.length ? preview : h('div', { className: 'kb-muted' }, '还没有正文可预览。')),
+      )
     }
 
     function TodayView({ snap, busy, runAction, onOpenCandidate, onOpenCandidates }) {
@@ -555,6 +776,7 @@ window.__ModuleLoader__.load({
         : []
       const hasConnection = Boolean(snap.connection)
       const llmAvailable = Boolean(snap.llm && snap.llm.available)
+      const context = latest && latest.context_counts ? latest.context_counts : null
 
       const generate = () => {
         void runAction('generate_summary', { day: snap.day }, (data) => {
@@ -571,6 +793,8 @@ window.__ModuleLoader__.load({
           h(Stat, { value: completed, label: '今日已入库', hint: '已审批并写入' }),
           h(Stat, { value: rejected, label: '今日已拒绝 / 忽略', hint: '未采纳' }),
           h(Stat, { value: latest ? latest.message_count : 0, label: '最近批次消息数', hint: '对话消息' })),
+        snap.metrics ? h('div', { className: 'kb-small kb-muted', style: { marginBottom: '10px' } },
+          `反馈：通过 ${snap.metrics.approved || 0} · 拒绝 ${snap.metrics.rejected || 0} · 忽略 ${snap.metrics.ignored || 0} · 人工修订 ${snap.metrics.edited || 0} · 合并建议 ${snap.metrics.mergeSuggested || 0} / 已采纳 ${snap.metrics.mergeConfirmed || 0}`) : null,
         h('div', { className: 'kb-inline kb-actionbar' },
           h(Button, { variant: 'primary', disabled: Boolean(busy) || !hasConnection, onClick: generate },
             busy === 'generate_summary' ? '正在汇总…' : '生成今日汇总'),
@@ -581,9 +805,25 @@ window.__ModuleLoader__.load({
           ? h('section', { className: 'kb-section' },
             h('div', { className: 'kb-inline', style: { justifyContent: 'space-between' } },
               h('h3', { className: 'kb-section-title' }, `最近批次 · 第 ${latest.revision || 1} 版`),
-              h('span', { className: 'kb-small kb-muted' }, `批次 ${latest.batch_id || ''} · ${fmtTime(latest.created_at)}`)),
+            h('span', { className: 'kb-small kb-muted' }, `批次 ${latest.batch_id || ''} · ${fmtTime(latest.created_at)}`)),
             h('p', { className: 'kb-summary-text' }, latest.summary || '（本批次没有摘要）'),
-            h('p', { className: 'kb-hint' }, `会话 ${latest.session_count || 0} 个 · 消息 ${latest.message_count || 0} 条 · 候选 ${latestCandidates.length} 条 · 跳过重复 ${latest.skipped_existing || 0} 条`),
+            context
+              ? h('p', { className: 'kb-hint' }, `会话 ${context.sessions || 0} 个 · 用户 ${context.user_messages || 0} 条 / 助手 ${context.assistant_messages || 0} 条 / 工具 ${context.tool_events || 0} 条 · 纳入 ${context.included || 0} 条 · 省略 ${context.omitted || 0} 条 · 截断 ${context.truncated || 0} 条 · 候选 ${latestCandidates.length} 条 · 跳过重复 ${latest.skipped_existing || 0} 条`)
+              : h('p', { className: 'kb-hint' }, `会话 ${latest.session_count || 0} 个 · 消息 ${latest.message_count || 0} 条 · 候选 ${latestCandidates.length} 条 · 跳过重复 ${latest.skipped_existing || 0} 条`),
+            Array.isArray(latest.dialogue_overview) && latest.dialogue_overview.length
+              ? h('div', { className: 'kb-context-block' },
+                  h('h4', { className: 'kb-section-title' }, '对话主题与结论'),
+                  latest.dialogue_overview.map((item, index) => h('div', { key: index, className: 'kb-context-row' },
+                    h('span', { className: `kb-context-status kb-context-status--${item.status === 'answered' ? 'ok' : 'open'}` }, item.status === 'answered' ? '已解决' : '未解决'),
+                    h('div', { className: 'kb-context-copy' },
+                      h('strong', null, item.title || ''),
+                      item.conclusion ? h('div', null, item.conclusion) : null))))
+              : null,
+            Array.isArray(latest.open_questions) && latest.open_questions.length
+              ? h('div', { className: 'kb-context-block' },
+                  h('h4', { className: 'kb-section-title' }, '未解决的问题'),
+                  h('ul', { className: 'kb-warning-list' }, latest.open_questions.map((item, index) => h('li', { key: index }, toText(item, 300)))))
+              : null,
             Array.isArray(latest.issues) && latest.issues.length
               ? h('ul', { className: 'kb-warning-list' }, latest.issues.map((issue, index) => h('li', { key: index }, toText(issue, 240))))
               : null,
@@ -596,7 +836,7 @@ window.__ModuleLoader__.load({
                     type: 'button', key: candidate.candidate_id, className: 'kb-candidate-row', onClick: () => onOpenCandidate(candidate.candidate_id),
                   },
                   h('span', { className: 'kb-candidate-title' }, candidate.title),
-                  h('span', { className: 'kb-candidate-meta' }, h(StatusPill, { status: candidate.status }), h(CategoryTag, { category: candidate.category }), h('span', null, `${(candidate.sources || []).length} 条来源`)),
+                  h('span', { className: 'kb-candidate-meta' }, h(StatusPill, { status: candidate.status }), h(CategoryTag, { category: candidate.category }), candidate.similarity && candidate.similarity.hits && candidate.similarity.hits.length ? h('span', { className: 'kb-pill kb-pill--warn' }, `相似 ${candidate.similarity.hits.length}`) : null, h('span', null, `${(candidate.sources || []).length} 条来源`)),
                   h('span', { className: 'kb-candidate-sub' }, candidate.summary)))
                 : h('div', { className: 'kb-empty' }, '这一批没有新增候选。')))
           : h('section', { className: 'kb-section' },
@@ -611,12 +851,14 @@ window.__ModuleLoader__.load({
           : null)
     }
 
-    function CandidateDetail({ candidate, busy, runAction }) {
+    function CandidateDetail({ candidate, busy, runAction, position, total }) {
       const [editing, setEditing] = useState(false)
+      const [rejectReason, setRejectReason] = useState('')
       const [form, setForm] = useState({ title: candidate.title || '', summary: candidate.summary || '', category: candidate.category || 'unclassified', body: candidate.body || '' })
 
       useEffect(() => {
         setEditing(false)
+        setRejectReason('')
         setForm({ title: candidate.title || '', summary: candidate.summary || '', category: candidate.category || 'unclassified', body: candidate.body || '' })
       }, [candidate.candidate_id, candidate.updated_at])
 
@@ -624,6 +866,8 @@ window.__ModuleLoader__.load({
       const isActive = ACTIVE_STATUSES.includes(candidate.status)
       const isDone = candidate.status === 'written' || candidate.status === 'merged'
       const proposal = candidate.merge_proposal
+      const similarity = candidate.similarity || null
+      const similarityHits = similarity && Array.isArray(similarity.hits) ? similarity.hits : []
 
       const call = (action, extra, message) => runAction(action, { candidate_id: candidate.candidate_id, ...(extra || {}) }, message)
 
@@ -636,7 +880,7 @@ window.__ModuleLoader__.load({
         return '已处理。'
       })
       const reject = () => {
-        if (window.confirm('确认拒绝这条候选？拒绝后不会写入知识库。')) void call('reject_candidate', {}, '已拒绝该候选。')
+        if (window.confirm('确认拒绝这条候选？拒绝后不会写入知识库。')) void call('reject_candidate', { reason: rejectReason }, '已拒绝该候选。')
       }
       const ignore = () => {
         if (window.confirm('确认忽略这条候选？')) void call('ignore_candidate', {}, '已忽略该候选。')
@@ -644,6 +888,7 @@ window.__ModuleLoader__.load({
       const confirmMerge = () => void call('confirm_merge', {}, (data) => data && data.outcome === 'merged' ? '合并已确认，并已写入知识库。' : '已处理，请查看状态。')
       const asNew = () => void call('approve_as_new', {}, (data) => data && data.outcome === 'written' ? '已按新条目写入知识库。' : '已处理，请查看状态。')
       const retry = () => void call('retry_write', {}, (data) => data && data.outcome === 'written' ? '重试成功，已写入知识库。' : '已处理，请查看状态。')
+      const addProfileDraft = () => void call('developer_profile_draft_create', {}, (data) => data && data.draft ? `已创建画像草稿：${data.draft.title}。请到「用户画像」页确认。` : '已创建画像草稿。')
 
       const saveEdit = () => void (async () => {
         const result = await call('edit_candidate', { ...form }, '修改已保存，候选回到待审批。')
@@ -652,6 +897,7 @@ window.__ModuleLoader__.load({
 
       const topActions = []
       if (!editing) {
+        if (candidate.status !== 'deleted') topActions.push(h(Button, { key: 'profile-draft', disabled: Boolean(busy), onClick: addProfileDraft }, busy === 'developer_profile_draft_create' ? '生成草稿中…' : '沉淀为长期画像'))
         if (candidate.status === 'pending_review') {
           topActions.push(h(Button, { key: 'approve', variant: 'primary', disabled: Boolean(busy), onClick: approve }, busy === 'approve_candidate' ? '处理中…' : '同意并写入知识库'))
           topActions.push(h(Button, { key: 'edit', onClick: () => setEditing(true), disabled: Boolean(busy) }, '编辑'))
@@ -676,7 +922,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'kb-detail-head' },
           h('div', null,
             h('h3', { className: 'kb-detail-title' }, candidate.title),
-            h('div', { className: 'kb-detail-id kb-small' }, `候选 ${candidate.candidate_id} · ${candidate.day} · 第 ${candidate.revision || 1} 版`)),
+            h('div', { className: 'kb-detail-id kb-small' }, `候选 ${candidate.candidate_id} · ${candidate.day} · 第 ${candidate.revision || 1} 版${position ? ` · 当前 ${position}/${total}` : ''}`)),
           h(StatusPill, { status: candidate.status })),
 
         editing ? h('div', { className: 'kb-section' },
@@ -692,11 +938,15 @@ window.__ModuleLoader__.load({
           h('p', { className: 'kb-hint' }, '保存修改后候选会回到「待审批」，需要重新确认并再次进行相似性检查。'))
           : null,
 
+        !editing && isActive ? h('div', { className: 'kb-form-item', style: { marginTop: '10px' } },
+          h('label', null, '拒绝原因（可选，用于改进汇总）'),
+          h('input', { className: 'kb-input', placeholder: '例如：不准确、太琐碎、已有知识', value: rejectReason, onChange: (e) => setRejectReason(e.target.value) })) : null,
         !editing && topActions.length ? h('div', { className: 'kb-detail-actions' }, topActions) : null,
 
         candidate.status === 'merge_pending' ? h('div', { className: 'kb-notice kb-notice--ok', style: { marginTop: '10px' } }, '检测到相似内容。请核对合并差异后确认，确认前不会写入仓库。') : null,
         candidate.conflict_reason ? h('div', { className: 'kb-notice kb-notice--err', style: { marginTop: '10px' } }, candidate.conflict_reason) : null,
         candidate.status === 'write_failed' && candidate.write_error ? h('div', { className: 'kb-notice kb-notice--err', style: { marginTop: '10px' } }, `写入失败：${errValue(candidate.write_error)}`) : null,
+        candidate.status === 'deleted' ? h('div', { className: 'kb-notice', style: { marginTop: '10px' } }, '这个知识条目已删除。重新生成该日汇总后，会按最新知识库重新检查并生成候选。') : null,
 
         h('div', { className: 'kb-section' },
           h('div', { className: 'kb-field-grid' },
@@ -707,6 +957,17 @@ window.__ModuleLoader__.load({
         h('div', { className: 'kb-section' },
           h('h4', { className: 'kb-section-title' }, `来源引用（${(candidate.sources || []).length}）`),
           h(SourceList, { sources: candidate.sources })),
+
+        similarityHits.length ? h('div', { className: 'kb-section' },
+          h('h4', { className: 'kb-section-title' }, `知识库已有相似内容（${similarityHits.length}）`),
+          h('p', { className: 'kb-hint' }, '本次汇总已对照现有知识库标记。点击「同意并写入知识库」后会生成合并建议，确认后更新对应条目。'),
+          similarityHits.map((hit, index) => h('div', { key: `${hit.path || index}-${index}`, className: 'kb-small', style: { marginBottom: '8px' } },
+            h('strong', null, hit.name || hit.path || '未命名条目'),
+            h('span', { className: `kb-pill ${hit.verdict === 'same_abstraction' ? 'kb-pill--warn' : 'kb-pill--info'}`, style: { marginLeft: '6px' } }, hit.verdict === 'same_abstraction' ? '建议合并' : '相关'),
+            h('div', { className: 'kb-mono kb-muted' }, hit.path || ''),
+            h('div', null, hit.reason || '')))) : null,
+        similarity && similarity.state === 'failed' ? h('div', { className: 'kb-notice kb-notice--err', style: { marginTop: '10px' } }, `本次汇总的相似度检查失败：${errValue(similarity.error)}。这不代表知识库中没有相似内容。`) : null,
+        similarity && similarity.state === 'done' && !similarityHits.length ? h('p', { className: 'kb-hint' }, '已对照知识库索引：未发现相似内容。') : null,
 
         candidate.related && candidate.related.length ? h('div', { className: 'kb-section' },
           h('h4', { className: 'kb-section-title' }, '相关但不同条目'),
@@ -732,21 +993,29 @@ window.__ModuleLoader__.load({
           candidate.file_url ? h('div', { style: { marginTop: '7px' } }, h('a', { className: 'kb-link', href: candidate.file_url, target: '_blank', rel: 'noreferrer' }, '在 GitHub 中查看文件 ↗')) : null) : null)
     }
 
-    function CandidatesView({ snap, selectedId, setSelectedId, busy, runAction }) {
-      const [filter, setFilter] = useState('active')
+    function CandidatesView({ snap, selectedId, setSelectedId, filter, setFilter, busy, runAction }) {
       const all = snap.candidates || []
-      let shown
-      if (filter === 'active') shown = all.filter((candidate) => ACTIVE_STATUSES.includes(candidate.status))
-      else if (filter === 'all') shown = all
-      else shown = all.filter((candidate) => candidate.status === filter)
-      const selected = all.find((candidate) => candidate.candidate_id === selectedId) || null
+      const shown = all.filter((candidate) => matchesCandidateFilter(candidate, filter))
+      const shownKey = shown.map((candidate) => candidate.candidate_id).join('|')
+      const selectedIndex = shown.findIndex((candidate) => candidate.candidate_id === selectedId)
+      const selected = selectedIndex >= 0 ? shown[selectedIndex] : null
+
+      useEffect(() => {
+        if (selectedIndex < 0) setSelectedId(shown.length ? shown[0].candidate_id : null)
+      }, [filter, shownKey, selectedId])
+
+      const chooseFilter = (value) => {
+        setFilter(value)
+        const next = all.filter((candidate) => matchesCandidateFilter(candidate, value))
+        setSelectedId(next.length ? next[0].candidate_id : null)
+      }
 
       return h('div', { className: 'kb-candidate-layout' },
         h('div', { className: 'kb-list-pane' },
           h('div', { className: 'kb-list-head' },
             h('span', { className: 'kb-small kb-muted' }, `共 ${shown.length} 条`),
-            h('select', { className: 'kb-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': '筛选候选状态' },
-              FILTERS.map(([value, label]) => h('option', { key: value, value }, label)))),
+            h('select', { className: 'kb-select', value: filter, onChange: (e) => chooseFilter(e.target.value), 'aria-label': '筛选候选状态' },
+              FILTERS.map(([value, label]) => h('option', { key: value, value }, `${label}（${all.filter((candidate) => matchesCandidateFilter(candidate, value)).length}）`)))),
           shown.length
             ? h('div', { className: 'kb-candidate-list' }, shown.slice(0, 200).map((candidate) =>
                 h('button', {
@@ -755,41 +1024,305 @@ window.__ModuleLoader__.load({
                   onClick: () => setSelectedId(candidate.candidate_id),
                 },
                   h('span', { className: 'kb-candidate-title' }, candidate.title),
-                  h('span', { className: 'kb-candidate-meta' }, h(StatusPill, { status: candidate.status }), h(CategoryTag, { category: candidate.category }), h('span', null, candidate.day)),
+                  h('span', { className: 'kb-candidate-meta' }, h(StatusPill, { status: candidate.status }), h(CategoryTag, { category: candidate.category }), candidate.similarity && candidate.similarity.hits && candidate.similarity.hits.length ? h('span', { className: 'kb-pill kb-pill--warn' }, `相似 ${candidate.similarity.hits.length}`) : null, h('span', null, candidate.day)),
                   h('span', { className: 'kb-candidate-sub' }, candidate.summary))))
             : h('div', { className: 'kb-empty' }, '当前筛选下没有候选。')),
         selected
-          ? h(CandidateDetail, { key: selected.candidate_id, candidate: selected, busy, runAction })
+          ? h(CandidateDetail, { key: selected.candidate_id, candidate: selected, busy, runAction, position: selectedIndex + 1, total: shown.length })
           : h('div', { className: 'kb-detail-pane kb-empty' }, '从左侧选择一条候选，查看来源、合并差异和可执行操作。'))
     }
 
     function KnowledgeView({ snap, busy, runAction }) {
       const index = snap.knowledgeIndex
       const connection = snap.connection
+      const health = snap.knowledgeHealth || null
+      const [entry, setEntry] = useState(null)
+      const [entryLoading, setEntryLoading] = useState('')
+      const [entryError, setEntryError] = useState('')
+      const [editing, setEditing] = useState(false)
+      const [form, setForm] = useState({ name: '', description: '', body: '', category: 'wiki', tags: '' })
+      const [formError, setFormError] = useState('')
+      const [history, setHistory] = useState([])
+      const [showHistory, setShowHistory] = useState(false)
+      const [historyLoading, setHistoryLoading] = useState(false)
+      const [deleteOpen, setDeleteOpen] = useState(false)
+      const [deleteChecked, setDeleteChecked] = useState(false)
+      const [deleteError, setDeleteError] = useState('')
+      const [searchQuery, setSearchQuery] = useState('')
+      const [searchResults, setSearchResults] = useState(null)
+      const [searching, setSearching] = useState(false)
+      const [searchError, setSearchError] = useState('')
+      const [createOpen, setCreateOpen] = useState(false)
+      const [createForm, setCreateForm] = useState({ name: '', description: '', body: '', category: 'wiki', tags: '' })
+      const [createError, setCreateError] = useState('')
+
+      useEffect(() => {
+        setEntry(null); setEditing(false); setEntryError(''); setFormError(''); setHistory([]); setShowHistory(false); setDeleteOpen(false); setDeleteChecked(false); setDeleteError(''); setCreateOpen(false); setCreateError('')
+      }, [connection && connection.connectedAt])
+
       const refresh = () => void runAction('refresh_index', {}, (data) => `知识库索引已刷新：${((data && data.items) || []).length} 条。`)
+      const doSearch = async () => {
+        if (!searchQuery.trim()) { setSearchResults(null); setSearchError(''); return }
+        setSearching(true); setSearchError('')
+        try {
+          const data = await callApi('knowledge_search', { query: searchQuery.trim(), limit: 20 })
+          setSearchResults(data.results || [])
+        } catch (error) { setSearchError(errorMessage(error)) } finally { setSearching(false) }
+      }
+      const beginCreate = () => {
+        setEntry(null); setEditing(false); setEntryError(''); setFormError(''); setShowHistory(false); setDeleteOpen(false); setDeleteChecked(false); setDeleteError('')
+        setCreateOpen(true); setCreateError('')
+        setCreateForm({ name: '', description: '', body: '', category: 'wiki', tags: '' })
+      }
+      const cancelCreate = () => { setCreateOpen(false); setCreateError('') }
+      const submitNewEntry = async () => {
+        const name = createForm.name.trim()
+        const description = createForm.description.trim()
+        const body = createForm.body.trim()
+        if (!name) return setCreateError('标题不能为空。')
+        if (name.length > 60) return setCreateError(`标题当前 ${name.length} 字，最多 60 字。`)
+        if (!description) return setCreateError('摘要不能为空。')
+        if (description.length > 120) return setCreateError(`摘要当前 ${description.length} 字，最多 120 字。`)
+        if (!body) return setCreateError('正文不能为空。')
+        if (body.length > 12000) return setCreateError(`正文当前 ${body.length} 字，最多 12000 字。`)
+        const category = createForm.category || 'wiki'
+        const tags = String(createForm.tags || '').split(/[,，]/g).map((tag) => tag.trim()).filter(Boolean).slice(0, 12)
+        setCreateError('')
+        const result = await runAction('knowledge_create_entry', { name, description, body, category, tags }, (data) => `已创建知识条目：${((data && data.entry && data.entry.path) || '')}。`)
+        if (result && result.entry) {
+          setCreateOpen(false)
+          setEntry(result.entry)
+          setForm({ name: result.entry.name || '', description: result.entry.description || '', body: result.entry.body || '', category: result.entry.type || 'wiki', tags: (result.entry.tags || []).join(', ') })
+        }
+      }
+      const hrefFor = (path) => {
+        if (!connection || !connection.repoHtmlUrl) return undefined
+        return `${connection.repoHtmlUrl}/blob/${encodeURIComponent(connection.branch)}/${String(path).split('/').map(encodeURIComponent).join('/')}`
+      }
+
+      const openEntry = async (path) => {
+        setEntryLoading(path); setEntryError(''); setEditing(false); setFormError(''); setHistory([]); setShowHistory(false); setDeleteOpen(false); setDeleteChecked(false); setDeleteError('')
+        try {
+          const data = await callApi('knowledge_entry_get', { path })
+          setEntry(data)
+          setForm({ name: data.name || '', description: data.description || '', body: data.body || '', category: data.type || 'wiki', tags: (data.tags || []).join(', ') })
+        } catch (error) {
+          setEntryError(errorMessage(error))
+        } finally { setEntryLoading('') }
+      }
+
+      const beginEdit = () => {
+        if (!entry) return
+        setForm({ name: entry.name || '', description: entry.description || '', body: entry.body || '', category: entry.type || 'wiki', tags: (entry.tags || []).join(', ') })
+        setFormError(''); setEditing(true); setShowHistory(false); setDeleteOpen(false); setDeleteChecked(false); setDeleteError('')
+      }
+      const cancelEdit = () => {
+        if (entry) setForm({ name: entry.name || '', description: entry.description || '', body: entry.body || '', category: entry.type || 'wiki', tags: (entry.tags || []).join(', ') })
+        setFormError(''); setEditing(false)
+      }
+
+      const saveEntry = async () => {
+        if (!entry) return
+        const name = form.name.trim()
+        const description = form.description.trim()
+        const body = form.body.trim()
+        if (!name) return setFormError('标题不能为空。')
+        if (name.length > 60) return setFormError(`标题当前 ${name.length} 字，最多 60 字。`)
+        if (!description) return setFormError('摘要不能为空。')
+        if (description.length > 120) return setFormError(`摘要当前 ${description.length} 字，最多 120 字。`)
+        if (!body) return setFormError('正文不能为空。')
+        if (body.length > 12000) return setFormError(`正文当前 ${body.length} 字，最多 12000 字。`)
+        const category = form.category || (entry.type || 'wiki')
+        const tags = String(form.tags || '').split(/[,，]/g).map((tag) => tag.trim()).filter(Boolean).slice(0, 12)
+        setFormError('')
+        const result = await runAction('knowledge_entry_save', {
+          path: entry.path, base_sha: entry.sha || entry.blob_sha, name, description, body, category, tags,
+        }, (data) => `已保存：${String((data && data.commit_sha) || '').slice(0, 12)}。`)
+        if (result) {
+          setEntry(result.entry || entry)
+          setEditing(false)
+          if (result.change) setHistory((previous) => [result.change, ...previous.filter((item) => item.change_id !== result.change.change_id)])
+        }
+      }
+
+      const toggleHistory = async () => {
+        if (showHistory) { setShowHistory(false); return }
+        setShowHistory(true); setHistoryLoading(true); setEntryError('')
+        try {
+          const data = await callApi('knowledge_entry_changes', { path: entry.path })
+          setHistory(data.changes || [])
+        } catch (error) { setEntryError(errorMessage(error)) } finally { setHistoryLoading(false) }
+      }
+
+      const beginDelete = () => {
+        if (!entry) return
+        setDeleteOpen(true); setDeleteChecked(false); setDeleteError(''); setEditing(false); setShowHistory(false)
+      }
+      const cancelDelete = () => {
+        setDeleteOpen(false); setDeleteChecked(false); setDeleteError('')
+      }
+      const deleteEntry = async () => {
+        if (!entry) return
+        if (!deleteChecked) { setDeleteError('请先勾选确认删除。'); return }
+        setDeleteError('')
+        const result = await runAction('knowledge_entry_delete', {
+          path: entry.path, base_sha: entry.sha || entry.blob_sha,
+        }, (data) => `已删除知识条目：${String((data && data.path) || entry.path)}。`)
+        if (result && result.deleted) {
+          setEntry(null); setEditing(false); setDeleteOpen(false); setDeleteChecked(false); setHistory([]); setShowHistory(false)
+        } else {
+          setDeleteError('删除未完成，请查看页面顶部的错误提示。')
+        }
+      }
 
       if (!connection) {
         return h('div', { className: 'kb-empty' }, '还没有连接 GitHub 仓库。请到「设置」完成连接，然后刷新知识库索引。')
       }
-      const hrefFor = (path) => {
-        if (!connection.repoHtmlUrl) return undefined
-        return `${connection.repoHtmlUrl}/blob/${encodeURIComponent(connection.branch)}/${String(path).split('/').map(encodeURIComponent).join('/')}`
+
+      if (entry) {
+        return h('div', { className: 'kb-entry-view' },
+          h('div', { className: 'kb-inline', style: { justifyContent: 'space-between', marginBottom: '12px' } },
+            h(Button, { small: true, onClick: () => { setEntry(null); setEditing(false); setEntryError(''); setFormError('') } }, '← 返回知识库索引'),
+            h('span', { className: 'kb-small kb-muted kb-mono' }, entry.path)),
+          h(Notice, { type: 'error' }, entryError),
+          h('div', { className: 'kb-detail-pane kb-entry-detail' },
+            h('div', { className: 'kb-detail-head' },
+              h('div', null,
+                h('h3', { className: 'kb-detail-title' }, entry.name || '（无标题）'),
+                h('div', { className: 'kb-small kb-muted' }, `${CATEGORY_LABELS[entry.type] || entry.type || '未分类'} · 更新于 ${fmtTime(entry.updated)}`)),
+              editing ? null : h('div', { className: 'kb-inline' },
+                h(Button, { variant: 'primary', disabled: Boolean(busy), onClick: beginEdit }, '编辑'),
+                h(Button, { disabled: Boolean(busy) || historyLoading, onClick: () => void toggleHistory() }, showHistory ? '收起修改历史' : '修改历史'),
+                h(Button, { variant: 'danger', disabled: Boolean(busy), onClick: beginDelete }, '删除条目'))),
+            entryError ? null : null,
+            editing ? h('div', { className: 'kb-section' },
+              h('h4', { className: 'kb-section-title' }, '编辑知识条目'),
+              h('p', { className: 'kb-hint' }, '修改标题、摘要、正文、分类和标签。文件路径保持不变。'),
+              formError ? h('div', { className: 'kb-notice kb-notice--err' }, formError) : null,
+              h('div', { className: 'kb-form-item' }, h('label', null, '标题（1–60 字）'), h('input', { className: 'kb-input', value: form.name, onChange: (e) => setForm({ ...form, name: e.target.value }) })),
+              h('div', { className: 'kb-form-item', style: { marginTop: '10px' } }, h('label', null, '分类'), h('select', { className: 'kb-select', value: form.category, onChange: (e) => setForm({ ...form, category: e.target.value }) },
+                h('option', { value: 'personal' }, '个人'), h('option', { value: 'procedure' }, '流程'), h('option', { value: 'wiki' }, '知识'))),
+              h('div', { className: 'kb-form-item', style: { marginTop: '10px' } }, h('label', null, '标签（逗号分隔，最多 12 个）'), h('input', { className: 'kb-input', value: form.tags, onChange: (e) => setForm({ ...form, tags: e.target.value }) })),
+              h('div', { className: 'kb-form-item', style: { marginTop: '10px' } }, h('label', null, '摘要（1–120 字）'), h('input', { className: 'kb-input', value: form.description, onChange: (e) => setForm({ ...form, description: e.target.value }) })),
+              h('div', { className: 'kb-form-item', style: { marginTop: '10px' } }, h('label', null, '正文（Markdown，1–12000 字）'), h(MarkdownEditor, { value: form.body, onChange: (body) => setForm({ ...form, body }) })),
+              h('p', { className: 'kb-hint' }, '支持 Markdown：标题、**加粗**、*斜体*、列表、引用、`行内代码`、代码块和 [链接](https://…)。切到「预览」可查看渲染效果。'),
+              h('div', { className: 'kb-detail-actions' },
+                h(Button, { variant: 'primary', disabled: Boolean(busy), onClick: () => void saveEntry() }, busy === 'knowledge_entry_save' ? '保存中…' : '保存修改'),
+                h(Button, { disabled: Boolean(busy), onClick: cancelEdit }, '取消编辑')),
+              h('p', { className: 'kb-hint' }, '保存会直接向 GitHub 写一条 commit；若文件已被其他方式修改，会提示冲突并保留远端内容。'))
+              : null,
+
+            deleteOpen ? h('div', { className: 'kb-section kb-danger-zone' },
+              h('h4', { className: 'kb-section-title' }, '删除知识条目'),
+              h('p', { className: 'kb-hint' }, `将从 GitHub 仓库删除 ${entry.path}，并写入一条删除 commit。原 candidate 与来源引用保留在本地历史中，文件仍可从 Git 历史找回。`),
+              h('label', { className: 'kb-inline' }, h('input', { type: 'checkbox', checked: deleteChecked, onChange: (e) => setDeleteChecked(e.target.checked) }), ' 我确认删除这个知识条目'),
+              deleteError ? h('div', { className: 'kb-notice kb-notice--err', role: 'alert' }, deleteError) : null,
+              h('div', { className: 'kb-detail-actions' },
+                h(Button, { variant: 'danger', disabled: Boolean(busy) || !deleteChecked, onClick: () => void deleteEntry() }, busy === 'knowledge_entry_delete' ? '删除中…' : '确认删除'),
+                h(Button, { disabled: Boolean(busy), onClick: cancelDelete }, '取消')))
+              : null,
+
+            !editing ? h('div', { className: 'kb-section' },
+              h('div', { className: 'kb-field-grid' },
+                h('div', { className: 'kb-field-label' }, 'name'), h('div', { className: 'kb-field-value' }, entry.name || '—'),
+                h('div', { className: 'kb-field-label' }, 'description'), h('div', { className: 'kb-field-value' }, entry.description || '—'),
+                h('div', { className: 'kb-field-label' }, 'type'), h('div', { className: 'kb-field-value' }, CATEGORY_LABELS[entry.type] || entry.type || '—'),
+                h('div', { className: 'kb-field-label' }, 'created'), h('div', { className: 'kb-field-value' }, entry.created || '—'),
+                h('div', { className: 'kb-field-label' }, 'updated'), h('div', { className: 'kb-field-value' }, entry.updated || '—'),
+                h('div', { className: 'kb-field-label' }, 'blob sha'), h('div', { className: 'kb-field-value kb-mono' }, entry.sha || entry.blob_sha || '—')),
+              h('p', { className: 'kb-small kb-muted', style: { marginTop: '10px' } }, '最近提交成功后，这里显示新的 sha；修改前请先点「编辑」。')) : null,
+
+            h('div', { className: 'kb-section' },
+              h('h4', { className: 'kb-section-title' }, '正文'),
+              h('pre', { className: 'kb-block-text' }, entry.body || '')),
+
+            h('div', { className: 'kb-section' },
+              h('h4', { className: 'kb-section-title' }, `Sources（${(entry.sources || []).length}）`),
+              h(SourceList, { sources: entry.sources })),
+
+            entry.related && entry.related.length ? h('div', { className: 'kb-section' },
+              h('h4', { className: 'kb-section-title' }, `相关条目（${entry.related.length}）`),
+              entry.related.map((rel) => h('div', { key: rel.path, className: 'kb-small', style: { marginBottom: '10px' } },
+                h('button', { type: 'button', className: 'kb-link kb-link-button', onClick: () => void openEntry(rel.path) }, rel.name || rel.path),
+                h('span', { className: 'kb-pill kb-pill--info', style: { marginLeft: '6px' } }, `相关度 ${rel.score}`),
+                rel.reason ? h('div', { className: 'kb-muted' }, rel.reason) : null,
+                rel.description ? h('div', { className: 'kb-muted' }, rel.description) : null,
+                h('div', { className: 'kb-mono kb-muted' }, rel.path)))) : null,
+
+            h('details', { className: 'kb-section' },
+              h('summary', { className: 'kb-small' }, '查看完整文件原文（含 frontmatter）'),
+              h('pre', { className: 'kb-raw' }, entry.content || '')),
+
+            entry.sources && entry.sources.length ? null : h('p', { className: 'kb-hint' }, '该文件没有 Sources 区块；仍可编辑，但原来源可能无法追溯。'),
+            h('div', { className: 'kb-inline', style: { marginTop: '14px' } },
+              h('a', { className: 'kb-link kb-small', href: hrefFor(entry.path), target: '_blank', rel: 'noreferrer' }, '在 GitHub 中查看文件 ↗'),
+              entry.commit_url ? h('a', { className: 'kb-link kb-small', href: entry.commit_url, target: '_blank', rel: 'noreferrer' }, '查看最近提交 ↗') : null),
+
+            showHistory ? h('div', { className: 'kb-section kb-entry-history' },
+              h('h4', { className: 'kb-section-title' }, `修改历史（${history.length}）`),
+              historyLoading ? h('div', { className: 'kb-muted' }, '正在读取修改历史…') :
+                history.length ? history.map((change) => h('details', { key: change.change_id || change.commit_sha || change.at, className: 'kb-history-item' },
+                  h('summary', null, `${fmtTime(change.at)} · ${change.action === 'delete' ? '删除' : '编辑'} · ${String(change.commit_sha || '').slice(0, 12)} · ${change.path || entry.path}`),
+                  h('div', { className: 'kb-small' }, `base ${String(change.base_sha || '').slice(0, 12)} → ${String(change.new_sha || '').slice(0, 12)}`),
+                  change.commit_url ? h('a', { className: 'kb-link kb-small', href: change.commit_url, target: '_blank', rel: 'noreferrer' }, '查看 commit ↗') : null,
+                  h('details', null, h('summary', { className: 'kb-small' }, '修改前'), h('pre', { className: 'kb-raw' }, change.before || '')),
+                  h('details', null, h('summary', { className: 'kb-small' }, '修改后'), h('pre', { className: 'kb-raw' }, change.after || ''))))
+                  : h('div', { className: 'kb-muted' }, '还没有修改记录。')) : null))
       }
+
       return h('div', null,
         h('div', { className: 'kb-inline', style: { justifyContent: 'space-between', marginBottom: '10px' } },
           h('div', null,
             h('strong', null, '仓库知识索引'),
             h('span', { className: 'kb-small kb-muted' }, index ? ` · 更新于 ${fmtTime(index.updated_at)}` : ' · 还没有刷新')),
-          h(Button, { disabled: Boolean(busy), onClick: refresh }, busy === 'refresh_index' ? '刷新中…' : '刷新索引')),
+          h('div', { className: 'kb-inline' },
+            h(Button, { variant: 'primary', disabled: Boolean(busy), onClick: beginCreate }, '新建条目'),
+            h(Button, { disabled: Boolean(busy), onClick: refresh }, busy === 'refresh_index' ? '刷新中…' : '刷新索引'))),
+        h(Notice, { type: 'error' }, entryError),
+        health ? h('div', { className: 'kb-inline', style: { flexWrap: 'wrap', marginBottom: '10px' } },
+          h('span', { className: 'kb-small kb-muted' }, `知识体检：共 ${health.total} 条`),
+          h('span', { className: 'kb-pill kb-pill--info' }, `个人 ${health.by_type.personal} · 流程 ${health.by_type.procedure} · 知识 ${health.by_type.wiki}`),
+          health.missing_description ? h('span', { className: 'kb-pill kb-pill--warn' }, `缺摘要 ${health.missing_description}`) : null,
+          health.missing_tags ? h('span', { className: 'kb-pill kb-pill--warn' }, `缺标签 ${health.missing_tags}`) : null,
+          health.stale ? h('span', { className: 'kb-pill kb-pill--warn' }, `${health.stale_days} 天未更新 ${health.stale}`) : null,
+          health.top_tags && health.top_tags.length ? h('span', { className: 'kb-small kb-muted' }, `标签：${health.top_tags.map((tag) => `${tag.tag} × ${tag.count}`).join(' · ')}`) : null) : null,
+        createOpen ? h('div', { className: 'kb-section' },
+          h('h4', { className: 'kb-section-title' }, '新建知识条目'),
+          h('p', { className: 'kb-hint' }, '手动新建一个知识条目，提交时直接向 GitHub 写一条 commit。内容须是独立、可复用的知识。'),
+          createError ? h('div', { className: 'kb-notice kb-notice--err' }, createError) : null,
+          h('div', { className: 'kb-form-item' }, h('label', null, '标题（1–60 字）'), h('input', { className: 'kb-input', value: createForm.name, onChange: (e) => setCreateForm({ ...createForm, name: e.target.value }) })),
+          h('div', { className: 'kb-form-item', style: { marginTop: '10px' } }, h('label', null, '分类'), h('select', { className: 'kb-select', value: createForm.category, onChange: (e) => setCreateForm({ ...createForm, category: e.target.value }) },
+            h('option', { value: 'personal' }, '个人'), h('option', { value: 'procedure' }, '流程'), h('option', { value: 'wiki' }, '知识'))),
+          h('div', { className: 'kb-form-item', style: { marginTop: '10px' } }, h('label', null, '标签（逗号分隔，最多 12 个）'), h('input', { className: 'kb-input', value: createForm.tags, onChange: (e) => setCreateForm({ ...createForm, tags: e.target.value }) })),
+          h('div', { className: 'kb-form-item', style: { marginTop: '10px' } }, h('label', null, '摘要（1–120 字）'), h('input', { className: 'kb-input', value: createForm.description, onChange: (e) => setCreateForm({ ...createForm, description: e.target.value }) })),
+          h('div', { className: 'kb-form-item', style: { marginTop: '10px' } }, h('label', null, '正文（Markdown，1–12000 字）'), h(MarkdownEditor, { value: createForm.body, onChange: (body) => setCreateForm({ ...createForm, body }) })),
+          h('div', { className: 'kb-detail-actions' },
+            h(Button, { variant: 'primary', disabled: Boolean(busy), onClick: () => void submitNewEntry() }, busy === 'knowledge_create_entry' ? '创建中…' : '确认新建条目'),
+            h(Button, { disabled: Boolean(busy), onClick: cancelCreate }, '取消'))
+        ) : null,
+        h('div', { className: 'kb-inline', style: { marginBottom: '12px' } },
+          h('input', { className: 'kb-input', style: { maxWidth: '360px' }, placeholder: '搜索知识库的标题、摘要和正文…', value: searchQuery, onChange: (e) => setSearchQuery(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') void doSearch() } }),
+          h(Button, { disabled: searching || !searchQuery.trim(), onClick: () => void doSearch() }, searching ? '搜索中…' : '搜索知识库'),
+          searchResults !== null ? h(Button, { onClick: () => { setSearchQuery(''); setSearchResults(null); setSearchError('') } }, '清除搜索') : null),
+        searchError ? h('div', { className: 'kb-notice kb-notice--err' }, searchError) : null,
+        searchResults !== null ? h('div', { className: 'kb-section' },
+          h('h4', { className: 'kb-section-title' }, `搜索结果（${searchResults.length}）`),
+          searchResults.length ? searchResults.map((result) => h('div', { key: result.path, className: 'kb-small', style: { marginBottom: '8px' } },
+            h('button', { type: 'button', className: 'kb-link kb-link-button', onClick: () => void openEntry(result.path) }, result.name || result.path),
+            h('span', { className: 'kb-pill kb-pill--info', style: { marginLeft: '6px' } }, CATEGORY_LABELS[result.type] || result.type || '未分类'),
+            h('div', null, result.description || ''),
+            h('div', { className: 'kb-muted' }, result.excerpt || ''),
+            h('div', { className: 'kb-mono kb-muted' }, result.path))) : h('div', { className: 'kb-empty' }, '没有找到相关知识点。')) : null,
         index
           ? (index.items || []).length
             ? h('div', { className: 'kb-table-wrap' }, h('table', { className: 'kb-table' },
-                h('thead', null, h('tr', null, h('th', null, '名称'), h('th', null, '分类'), h('th', null, '描述'), h('th', null, '路径'))),
+                h('thead', null, h('tr', null, h('th', null, '名称'), h('th', null, '分类'), h('th', null, '描述'), h('th', null, '路径'), h('th', null, '操作'))),
                 h('tbody', null, index.items.map((item, i) => h('tr', { key: item.path || i },
-                  h('td', null, item.name || '—'),
+                  h('td', null, h('button', { type: 'button', className: 'kb-link kb-link-button', onClick: () => void openEntry(item.path) }, item.name || '—')),
                   h('td', null, CATEGORY_LABELS[item.type] || item.type || '—'),
                   h('td', null, item.description || '—'),
-                  h('td', null, h('a', { className: 'kb-link kb-mono', href: hrefFor(item.path), target: '_blank', rel: 'noreferrer' }, item.path)))))))
+                  h('td', null, h('a', { className: 'kb-link kb-mono', href: hrefFor(item.path), target: '_blank', rel: 'noreferrer' }, item.path)),
+                  h('td', null, h(Button, { small: true, disabled: entryLoading === item.path, onClick: () => void openEntry(item.path) }, entryLoading === item.path ? '读取中…' : '打开 / 编辑')))))))
             : h('div', { className: 'kb-empty' }, '仓库中还没有知识条目。')
           : h('div', { className: 'kb-empty' }, '尚未读取仓库索引。点击「刷新索引」查看已有知识条目。'),
         index && index.warnings && index.warnings.length ? h('ul', { className: 'kb-warning-list' }, index.warnings.map((warning, i) => h('li', { key: i }, toText(warning, 240)))) : null,
@@ -941,6 +1474,143 @@ window.__ModuleLoader__.load({
       )
     }
 
+    const DEVELOPER_PROFILE_KIND_LABELS = {
+      component_preference: '组件使用偏好',
+      business_logic: '业务逻辑',
+      summary_exclusion: '不总结边界',
+    }
+
+    function DeveloperProfileView({ snap, busy, runAction }) {
+      const profile = snap.developerProfile || { items: [], counts: {}, document: '', suggestedDocument: '', drafts: [], pendingDrafts: [], history: [] }
+      const items = Array.isArray(profile.items) ? profile.items : []
+      const document = typeof profile.document === 'string' ? profile.document : ''
+      const suggested = typeof profile.suggestedDocument === 'string' ? profile.suggestedDocument : document
+      const drafts = Array.isArray(profile.pendingDrafts) ? profile.pendingDrafts : []
+      const history = Array.isArray(profile.history) ? profile.history : []
+      const counts = profile.counts || {}
+      const [editingDocument, setEditingDocument] = useState(false)
+      const [documentText, setDocumentText] = useState(document)
+      const [draftForm, setDraftForm] = useState(null)
+      const [localError, setLocalError] = useState('')
+
+      useEffect(() => { if (!editingDocument) setDocumentText(document) }, [document, editingDocument])
+
+      const beginDocument = () => {
+        setLocalError('')
+        setDocumentText(document || suggested || '')
+        setEditingDocument(true)
+      }
+      const saveDocument = () => {
+        if (!documentText.trim()) { setLocalError('画像文档不能为空。'); return }
+        if (documentText.length > 20000) { setLocalError('画像文档不能超过 20000 字。'); return }
+        setLocalError('')
+        void runAction('developer_profile_document_save', { document: documentText }, '用户画像文档已保存。').then((result) => {
+          if (result) setEditingDocument(false)
+        })
+      }
+      const restoreDocument = (entry) => {
+        if (window.confirm(`恢复这份历史画像文档？当前版本会保留在历史中。\n\n${fmtTime(entry.at)}`)) {
+          void runAction('developer_profile_document_restore', { history_id: entry.history_id }, '已恢复这个历史版本。')
+        }
+      }
+      const startDraft = () => {
+        setLocalError('')
+        setDraftForm({ kind: 'component_preference', title: '', content: '', tags: '' })
+      }
+      const changeDraft = (patch) => setDraftForm({ ...(draftForm || {}), ...patch })
+      const saveDraft = () => {
+        if (!draftForm) return
+        const title = String(draftForm.title || '').trim()
+        const content = String(draftForm.content || '').trim()
+        if (!title || title.length > 120) { setLocalError('画像草稿标题必须为 1–120 字。'); return }
+        if (!content || content.length > 2000) { setLocalError('画像草稿内容必须为 1–2000 字。'); return }
+        setLocalError('')
+        void runAction('developer_profile_draft_create', {
+          kind: draftForm.kind, title, content,
+          tags: String(draftForm.tags || '').split(/[,，]/).map((item) => item.trim()).filter(Boolean),
+        }, '已创建画像草稿，请确认后才会进入正式画像。').then((result) => { if (result) setDraftForm(null) })
+      }
+      const confirmDraft = (draft) => {
+        void runAction('developer_profile_draft_confirm', { draft_id: draft.draft_id }, (data) => data && data.item ? `已确认画像：${data.item.title}` : '已确认画像。')
+      }
+      const rejectDraft = (draft) => {
+        if (window.confirm(`拒绝这份画像草稿？\n\n${draft.title}`)) void runAction('developer_profile_draft_reject', { draft_id: draft.draft_id }, '已拒绝该画像草稿。')
+      }
+
+      const documentEditor = editingDocument
+        ? h('div', { className: 'kb-settings-block' },
+            h('h3', null, '编辑用户画像文档'),
+            h(MarkdownEditor, { value: documentText, onChange: setDocumentText, maxLength: 20000 }),
+            localError ? h('div', { className: 'kb-notice kb-notice--err' }, localError) : null,
+            h('div', { className: 'kb-inline', style: { marginTop: '10px' } },
+              h(Button, { variant: 'primary', disabled: Boolean(busy), onClick: saveDocument }, busy === 'developer_profile_document_save' ? '保存中…' : '保存文档'),
+              h(Button, { disabled: Boolean(busy), onClick: () => { setEditingDocument(false); setLocalError('') } }, '取消')))
+        : h('div', null,
+            document
+              ? h('div', { className: 'kb-md-preview kb-md-render kb-profile-preview' }, renderMarkdownBlocks(document))
+              : h('div', { className: 'kb-empty', style: { marginTop: '14px' } },
+                  h('span', { className: 'kb-empty-title' }, '还没有用户画像文档'),
+                  '点击「编辑文档」开始编写；也可先载入默认模板，再按你的习惯修改。'),
+            h('div', { className: 'kb-inline', style: { marginTop: '12px' } },
+              h(Button, { variant: 'primary', disabled: Boolean(busy), onClick: beginDocument }, document ? '编辑文档' : '编辑文档 / 载入模板'),
+              h('span', { className: 'kb-small kb-muted' }, `${document.length} / 20000 字`)))
+
+      const manualDraftEditor = draftForm ? h('div', { className: 'kb-settings-block', style: { marginTop: '12px' } },
+        h('h3', null, '新增画像草稿'),
+        h('div', { className: 'kb-form-grid' },
+          h('div', { className: 'kb-form-item' }, h('label', null, '画像类型'), h('select', { className: 'kb-select', value: draftForm.kind, onChange: (e) => changeDraft({ kind: e.target.value }) },
+            Object.keys(DEVELOPER_PROFILE_KIND_LABELS).map((kind) => h('option', { key: kind, value: kind }, DEVELOPER_PROFILE_KIND_LABELS[kind])))),
+          h('div', { className: 'kb-form-item' }, h('label', null, '标题'), h('input', { className: 'kb-input', value: draftForm.title, onChange: (e) => changeDraft({ title: e.target.value }), placeholder: '例如：ProTable 列配置优先 valueType' })),
+          h('div', { className: 'kb-form-item', style: { gridColumn: '1 / -1' } }, h('label', null, '内容'), h('textarea', { className: 'kb-textarea', rows: 5, value: draftForm.content, onChange: (e) => changeDraft({ content: e.target.value }), placeholder: '写下用户已确认的偏好、业务口径或不希望被总结的主题；1–2000 字。' })),
+          h('div', { className: 'kb-form-item', style: { gridColumn: '1 / -1' } }, h('label', null, '标签（逗号分隔，可选）'), h('input', { className: 'kb-input', value: draftForm.tags, onChange: (e) => changeDraft({ tags: e.target.value }), placeholder: '例如：ProTable，表格，编码规范' }))),
+        localError ? h('div', { className: 'kb-notice kb-notice--err' }, localError) : null,
+        h('div', { className: 'kb-inline', style: { marginTop: '10px' } },
+          h(Button, { variant: 'primary', disabled: Boolean(busy), onClick: saveDraft }, '保存为草稿'),
+          h(Button, { disabled: Boolean(busy), onClick: () => { setDraftForm(null); setLocalError('') } }, '取消')),
+        h('p', { className: 'kb-hint' }, '草稿不会进入汇总提示词，只有确认后才会写入画像文档。')) : null
+
+      const draftSection = drafts.length ? h('div', { className: 'kb-section' },
+        h('div', { className: 'kb-section-title' }, `待确认画像草稿（${drafts.length}）`),
+        h('p', { className: 'kb-hint' }, '来自候选或对话的画像草稿只有在你确认后才进入长期画像。'),
+        drafts.map((draft) => h('div', { key: draft.draft_id, className: 'kb-section kb-draft-card', style: { padding: '14px 16px', marginTop: '8px' } },
+          h('div', { className: 'kb-inline', style: { justifyContent: 'space-between' } },
+            h('div', null, h(Pill, { tone: 'warn' }, DEVELOPER_PROFILE_KIND_LABELS[draft.kind] || draft.kind), ' ', h('strong', null, draft.title)),
+            h('div', { className: 'kb-inline' },
+              h(Button, { small: true, variant: 'primary', disabled: Boolean(busy), onClick: () => confirmDraft(draft) }, '确认写入画像'),
+              h(Button, { small: true, variant: 'danger', disabled: Boolean(busy), onClick: () => rejectDraft(draft) }, '拒绝'))),
+          h('p', { style: { margin: '8px 0 0', whiteSpace: 'pre-wrap' } }, draft.content),
+          h('div', { className: 'kb-small kb-muted', style: { marginTop: '6px' } },
+            draft.source && draft.source.type === 'candidate' ? `来源候选：${draft.source.candidate_title || draft.source.candidate_id || '—'} · ` : '来源：对话 · ',
+            `创建于 ${fmtTime(draft.created_at)}`)))) : null
+
+      return h('div', null,
+        h('div', { className: 'kb-section' },
+          h('div', { className: 'kb-inline', style: { alignItems: 'flex-start', justifyContent: 'space-between', gap: '14px' } },
+            h('div', null,
+              h('div', { className: 'kb-section-title' }, '用户长期画像'),
+              h('p', { className: 'kb-hint' }, '像 AGENTS.md 一样的 Markdown 长期画像，记录你的组件使用偏好、业务逻辑与不总结边界。汇总时自动带入，但不替代本轮来源引用。')),
+            h(Button, { variant: 'primary', disabled: Boolean(busy), onClick: startDraft }, '新增画像草稿')),
+          h('div', { className: 'kb-inline', style: { marginTop: '10px' } },
+            h(Pill, { tone: 'muted' }, `画像条目 ${counts.total || 0} 条`),
+            h(Pill, { tone: 'muted' }, `待确认草稿 ${drafts.length} 条`),
+            h(Pill, { tone: 'muted' }, `文档 ${document.length} 字`)),
+          documentEditor,
+          manualDraftEditor,
+          localError && !editingDocument && !draftForm ? h('div', { className: 'kb-notice kb-notice--err' }, localError) : null),
+        draftSection,
+        history.length ? h('div', { className: 'kb-section' },
+          h('h4', { className: 'kb-section-title' }, `文档历史（${history.length}）`),
+          h('p', { className: 'kb-hint' }, '每次保存或恢复都会保留上一版本。'),
+          history.slice(0, 20).map((entry) => h('div', { key: entry.history_id, className: 'kb-inline', style: { justifyContent: 'space-between', padding: '6px 0', borderTop: '1px solid var(--kb-line)' } },
+            h('span', { className: 'kb-small' }, `${fmtTime(entry.at)} · ${entry.reason === 'document_restore' ? '恢复' : '保存'} · ${(entry.document || '').length} 字`),
+            h(Button, { small: true, disabled: Boolean(busy), onClick: () => restoreDocument(entry) }, '恢复此版本')))) : null,
+        items.length ? h('details', { className: 'kb-small kb-muted', style: { marginTop: '10px' } },
+          h('summary', null, `兼容旧的结构化画像条目（${items.length}）`),
+          items.map((item) => h('div', { key: item.item_id, style: { marginTop: '8px' } },
+            h('strong', null, `${DEVELOPER_PROFILE_KIND_LABELS[item.kind] || item.kind} · ${item.title}`),
+            h('p', { style: { margin: '4px 0 0', whiteSpace: 'pre-wrap' } }, item.content)))) : null)
+    }
+
     function KnowledgeBasePage() {
       const [snap, setSnap] = useState(null)
       const [loading, setLoading] = useState(true)
@@ -950,11 +1620,16 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = useState('')
       const [tab, setTab] = useState('today')
       const [selectedId, setSelectedId] = useState(null)
+      const [candidateFilter, setCandidateFilter] = useState('active')
       const [viewDay, setViewDay] = useState('')
       const pageRef = useRef(null)
 
       useEffect(() => {
-        if (pageRef.current) pageRef.current.scrollTop = 0
+        if (pageRef.current) {
+          pageRef.current.scrollTop = 0
+          const pane = pageRef.current.querySelector('.kb-tab-pane--scroll')
+          if (pane) pane.scrollTop = 0
+        }
       }, [tab, viewDay])
 
       useEffect(() => {
@@ -998,12 +1673,16 @@ window.__ModuleLoader__.load({
         void reload(day)
       }
 
-      const openCandidate = (candidateId) => { setSelectedId(candidateId); setTab('candidates') }
+      const openCandidate = (candidateId) => {
+        const candidate = ((snap && snap.candidates) || []).find((item) => item.candidate_id === candidateId)
+        setCandidateFilter(candidate && !ACTIVE_STATUSES.includes(candidate.status) ? candidate.status : 'active')
+        setSelectedId(candidateId)
+        setTab('candidates')
+      }
       const openCandidates = () => {
-        if (!selectedId && snap) {
-          const first = (snap.candidates || []).find((candidate) => ACTIVE_STATUSES.includes(candidate.status)) || (snap.candidates || [])[0]
-          if (first) setSelectedId(first.candidate_id)
-        }
+        const shown = ((snap && snap.candidates) || []).filter((candidate) => matchesCandidateFilter(candidate, 'active'))
+        setCandidateFilter('active')
+        if (!shown.some((candidate) => candidate.candidate_id === selectedId)) setSelectedId(shown.length ? shown[0].candidate_id : null)
         setTab('candidates')
       }
 
@@ -1012,18 +1691,19 @@ window.__ModuleLoader__.load({
 
       const safeSnap = snap || { day: '', settings: {}, connection: null, counts: {}, candidates: [], audits: [], knowledgeIndex: null, llm: { providers: [] } }
       const tabs = [
-        ['today', '今日汇总', 0], ['candidates', '候选审批', safeSnap.counts.pending || 0], ['knowledge', '知识库', 0], ['logs', '操作记录', 0], ['settings', '设置', 0],
+        ['today', '今日汇总', 0], ['candidates', '候选审批', safeSnap.counts.pending || 0], ['knowledge', '知识库', 0], ['profile', '用户画像', 0], ['logs', '操作记录', 0], ['settings', '设置', 0],
       ]
       const activeTab = tabs.find(([id]) => id === tab) || tabs[0]
 
       let content
       if (tab === 'today') content = h(TodayView, { snap: safeSnap, busy, runAction, onOpenCandidate: openCandidate, onOpenCandidates: openCandidates })
-      else if (tab === 'candidates') content = h(CandidatesView, { snap: safeSnap, selectedId, setSelectedId, busy, runAction })
+      else if (tab === 'candidates') content = h(CandidatesView, { snap: safeSnap, selectedId, setSelectedId, filter: candidateFilter, setFilter: setCandidateFilter, busy, runAction })
       else if (tab === 'knowledge') content = h(KnowledgeView, { snap: safeSnap, busy, runAction })
+      else if (tab === 'profile') content = h(DeveloperProfileView, { snap: safeSnap, busy, runAction })
       else if (tab === 'logs') content = h(LogsView, { snap: safeSnap })
       else content = h(SettingsPanel, { snap: safeSnap, runAction, busy })
 
-      return h('div', { className: 'kb-page', ref: pageRef },
+      return h('div', { className: 'kb-page kb-page--fit', ref: pageRef },
         h('div', { className: 'kb-head' },
           h('div', { className: 'kb-head-copy' },
             h('div', { className: 'kb-heading' },
@@ -1043,7 +1723,7 @@ window.__ModuleLoader__.load({
           }, label, count ? h('span', { className: 'kb-tab-count' }, String(count)) : null))),
         h(Notice, { type: 'ok' }, notice),
         h(Notice, { type: 'error' }, error),
-        content)
+        h('div', { className: tab === 'candidates' ? 'kb-tab-pane' : 'kb-tab-pane kb-tab-pane--scroll' }, content))
     }
 
     return {

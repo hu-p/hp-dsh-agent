@@ -18,20 +18,36 @@ import {
 } from './common.js'
 import { GitHubClient, testGitHubConnection } from './github.js'
 import {
+  applyDeveloperProfileDocument,
+  buildDeveloperProfileDocument,
+  createDeveloperProfileItem,
+  emptyDeveloperProfileDraft as createDeveloperProfileDraft,
+  normalizeDeveloperProfile,
+  summarizeDeveloperProfile,
+  updateDeveloperProfileItem,
+  updateDeveloperProfileDraft,
+} from './developer-profile.js'
+import {
+  buildKnowledgeHealth,
   buildKnowledgeMarkdown,
   buildMergeProposalPrompt,
   buildSimilarityPrompt,
   chooseNewPath,
   diffLines,
+  findRelatedKnowledgeItems,
   isOnlyAdd,
+  normalizeTags,
   parseFrontmatter,
+  parseKnowledgeEntryContent,
   parseMergeProposal,
   parseSimilarityJudgement,
+  searchKnowledgeItems,
   selectRecallCandidates,
 } from './knowledge.js'
 import { appendAudit, saveRevisionSnapshot } from './store.js'
 import {
   buildSummaryPrompts,
+  collectConversationForDay,
   collectMessagesForDay,
   emptySummaryText,
   parseLlmJson,
@@ -56,6 +72,44 @@ function titleOf(item) {
 
 function makeBatchId(day, revision) {
   return `bat_${day.replaceAll('-', '')}_${String(revision).padStart(3, '0')}`
+}
+
+function buildFeedbackMetrics(candidates) {
+  const byCategory = {}
+  let approved = 0
+  let rejected = 0
+  let ignored = 0
+  let edited = 0
+  let mergeSuggested = 0
+  let mergeConfirmed = 0
+  for (const candidate of candidates) {
+    const bucket = byCategory[candidate.category || 'unclassified'] || { total: 0, approved: 0, rejected: 0 }
+    bucket.total += 1
+    if (['written', 'merged'].includes(candidate.status)) {
+      approved += 1
+      bucket.approved += 1
+      if (candidate.status === 'merged') mergeConfirmed += 1
+    } else if (candidate.status === 'rejected') {
+      rejected += 1
+      bucket.rejected += 1
+    } else if (candidate.status === 'ignored') ignored += 1
+    if ((candidate.revision || 1) > 1) edited += 1
+    if ((candidate.similarity?.hits || []).some((hit) => hit?.verdict === 'same_abstraction')) mergeSuggested += 1
+    byCategory[candidate.category || 'unclassified'] = bucket
+  }
+  const reviewed = approved + rejected + ignored
+  return {
+    total: candidates.length,
+    approved,
+    rejected,
+    ignored,
+    edited,
+    mergeSuggested,
+    mergeConfirmed,
+    approvalRate: reviewed ? Number((approved / reviewed).toFixed(3)) : null,
+    mergeAcceptanceRate: mergeSuggested ? Number((mergeConfirmed / mergeSuggested).toFixed(3)) : null,
+    byCategory,
+  }
 }
 
 function summarizeError(error) {
@@ -306,6 +360,11 @@ export class KnowledgeService {
     for (const candidate of candidates) counts[candidate.status] = (counts[candidate.status] || 0) + 1
     counts.total = candidates.length
     counts.pending = candidates.filter((candidate) => ['pending_review', 'merge_pending', 'write_pending', 'write_failed', 'conflict'].includes(candidate.status)).length
+    const archivedEntries = state.archivedEntries || {}
+    counts.archived = Object.keys(archivedEntries).length
+    const visibleKnowledgeItems = ((state.knowledgeIndex && state.knowledgeIndex.items) || [])
+      .filter((item) => !archivedEntries[item.path])
+    const knowledgeHealth = buildKnowledgeHealth(visibleKnowledgeItems)
     const batches = Object.values(state.batches)
       .filter((batch) => batch.day === day)
       .sort((a, b) => (b.revision || 0) - (a.revision || 0))
@@ -326,14 +385,149 @@ export class KnowledgeService {
       credential: await this._credentialInfo(),
       counts,
       latestBatch: batches[0] || null,
+      contextCounts: batches[0]?.context_counts || null,
       batches,
       candidates,
       audits,
       writeOps,
       knowledgeIndex: clone(state.knowledgeIndex),
+      entryChanges: clone(state.entryChanges || {}),
+      archivedEntries: clone(archivedEntries),
+      metrics: buildFeedbackMetrics(candidates),
+      knowledgeHealth,
+      developerProfile: summarizeDeveloperProfile(state.developerProfile),
       llm,
       scheduler: clone(state.scheduler),
     }
+  }
+
+  listDeveloperProfile() {
+    return summarizeDeveloperProfile(this.store.state.developerProfile)
+  }
+
+  async saveDeveloperProfileDocument(payload = {}) {
+    const document = typeof payload.document === 'string' ? payload.document : ''
+    if (!document.trim()) invalid('document', '', '画像文档不能为空', '请写下你已确认的长期偏好、业务逻辑或不总结边界。')
+    return this.store.transact((state) => {
+      const current = normalizeDeveloperProfile(state.developerProfile)
+      if (current.document && current.document.trim() === document.trim()) {
+        throw new KbError('DEVELOPER_PROFILE_NO_CHANGE', '画像文档没有变化。')
+      }
+      state.developerProfile = applyDeveloperProfileDocument(current, document)
+      appendAudit(state, 'developer_profile_document_updated', { chars: document.length })
+      return { developerProfile: summarizeDeveloperProfile(state.developerProfile), changed: true }
+    })
+  }
+
+  async restoreDeveloperProfileDocument(payload = {}) {
+    const historyId = needText('history_id', payload.history_id)
+    return this.store.transact((state) => {
+      const current = normalizeDeveloperProfile(state.developerProfile)
+      const entry = current.history.find((item) => item.history_id === historyId)
+      if (!entry) throw new KbError('DEVELOPER_PROFILE_HISTORY_NOT_FOUND', `找不到画像文档历史：${historyId}`)
+      state.developerProfile = applyDeveloperProfileDocument(current, entry.document, { allowEmpty: true, reason: 'document_restore' })
+      appendAudit(state, 'developer_profile_document_restored', { history_id: historyId })
+      return { developerProfile: summarizeDeveloperProfile(state.developerProfile), changed: true }
+    })
+  }
+
+  async createDeveloperProfileDraft(payload = {}) {
+    return this.store.transact((state) => {
+      state.developerProfile = normalizeDeveloperProfile(state.developerProfile)
+      let input = { ...payload }
+      let source = payload.source && typeof payload.source === 'object' && !Array.isArray(payload.source) ? { ...payload.source } : null
+      const candidateId = typeof payload.candidate_id === 'string' ? payload.candidate_id.trim() : ''
+      if (candidateId) {
+        const candidate = state.candidates[candidateId]
+        if (!candidate) throw new KbError('CANDIDATE_NOT_FOUND', `找不到候选：${candidateId}`)
+        if (!input.kind) input.kind = candidate.category === 'procedure' ? 'business_logic' : 'component_preference'
+        if (!input.title) input.title = candidate.title
+        if (!input.content) input.content = candidate.summary || String(candidate.body || '').slice(0, 2000)
+        source = { type: 'candidate', candidate_id: candidateId, candidate_title: candidate.title, day: candidate.day }
+      }
+      if (!source) source = { type: 'conversation' }
+      const draft = createDeveloperProfileDraft({ ...input, source })
+      state.developerProfile.drafts[draft.draft_id] = draft
+      state.developerProfile.updated_at = nowIso()
+      appendAudit(state, 'developer_profile_draft_created', { draft_id: draft.draft_id, kind: draft.kind, source_type: source.type })
+      return { draft, developerProfile: summarizeDeveloperProfile(state.developerProfile) }
+    })
+  }
+
+  async confirmDeveloperProfileDraft(payload = {}) {
+    const draftId = needText('draft_id', payload.draft_id)
+    return this.store.transact((state) => {
+      state.developerProfile = normalizeDeveloperProfile(state.developerProfile)
+      const draft = state.developerProfile.drafts[draftId]
+      if (!draft) throw new KbError('DEVELOPER_PROFILE_DRAFT_NOT_FOUND', `找不到画像草稿：${draftId}`)
+      if (draft.status !== 'pending') throw new KbError('DEVELOPER_PROFILE_DRAFT_DECIDED', '这条画像草稿已经处理过了。')
+      const next = updateDeveloperProfileDraft(draft, payload)
+      const item = createDeveloperProfileItem(next)
+      state.developerProfile.items[item.item_id] = item
+      const decidedAt = nowIso()
+      state.developerProfile.drafts[draftId] = {
+        ...next,
+        status: 'confirmed',
+        confirmed_item_id: item.item_id,
+        decided_at: decidedAt,
+        updated_at: decidedAt,
+      }
+      state.developerProfile.document = state.developerProfile.document
+        ? `${state.developerProfile.document.trimEnd()}\n\n- **${item.title}**：${String(item.content || '').replace(/\s+/g, ' ').trim()}`
+        : buildDeveloperProfileDocument(state.developerProfile)
+      state.developerProfile.updated_at = decidedAt
+      appendAudit(state, 'developer_profile_draft_confirmed', { draft_id: draftId, item_id: item.item_id, kind: item.kind })
+      return { item, draft: state.developerProfile.drafts[draftId], developerProfile: summarizeDeveloperProfile(state.developerProfile) }
+    })
+  }
+
+  async rejectDeveloperProfileDraft(payload = {}) {
+    const draftId = needText('draft_id', payload.draft_id)
+    return this.store.transact((state) => {
+      state.developerProfile = normalizeDeveloperProfile(state.developerProfile)
+      const draft = state.developerProfile.drafts[draftId]
+      if (!draft) throw new KbError('DEVELOPER_PROFILE_DRAFT_NOT_FOUND', `找不到画像草稿：${draftId}`)
+      if (draft.status !== 'pending') throw new KbError('DEVELOPER_PROFILE_DRAFT_DECIDED', '这条画像草稿已经处理过了。')
+      state.developerProfile.drafts[draftId] = { ...draft, status: 'rejected', decided_at: nowIso(), updated_at: nowIso() }
+      state.developerProfile.updated_at = nowIso()
+      appendAudit(state, 'developer_profile_draft_rejected', { draft_id: draftId })
+      return { draft: state.developerProfile.drafts[draftId], developerProfile: summarizeDeveloperProfile(state.developerProfile) }
+    })
+  }
+
+  async saveDeveloperProfileItem(payload = {}) {
+    return this.store.transact((state) => {
+      state.developerProfile = normalizeDeveloperProfile(state.developerProfile)
+      const itemId = typeof payload.item_id === 'string' ? payload.item_id.trim() : ''
+      if (itemId) {
+        const existing = state.developerProfile.items[itemId]
+        if (!existing) throw new KbError('DEVELOPER_PROFILE_NOT_FOUND', `找不到用户画像条目：${itemId}`)
+        const next = updateDeveloperProfileItem(existing, payload)
+        state.developerProfile.items[itemId] = next
+        state.developerProfile.updated_at = nowIso()
+        appendAudit(state, 'developer_profile_updated', { item_id: itemId, kind: next.kind })
+        return { item: clone(next) }
+      }
+      const item = createDeveloperProfileItem(payload)
+      state.developerProfile.items[item.item_id] = item
+      state.developerProfile.updated_at = nowIso()
+      appendAudit(state, 'developer_profile_created', { item_id: item.item_id, kind: item.kind })
+      return { item: clone(item) }
+    })
+  }
+
+  async deleteDeveloperProfileItem(payload = {}) {
+    const itemId = needText('item_id', payload.item_id)
+    return this.store.transact((state) => {
+      state.developerProfile = normalizeDeveloperProfile(state.developerProfile)
+      if (!state.developerProfile.items[itemId]) {
+        throw new KbError('DEVELOPER_PROFILE_NOT_FOUND', `找不到用户画像条目：${itemId}`)
+      }
+      delete state.developerProfile.items[itemId]
+      state.developerProfile.updated_at = nowIso()
+      appendAudit(state, 'developer_profile_deleted', { item_id: itemId })
+      return { item_id: itemId, deleted: true }
+    })
   }
 
   async testConnection(payload = {}) {
@@ -439,19 +633,31 @@ export class KnowledgeService {
       return await this._withOpLock(async () => {
         const state = this.store.state
         const sessionQuery = this._get('sessionQuery')
-        const collected = await collectMessagesForDay(sessionQuery, state.settings.timezone, day)
+        const collected = await collectConversationForDay(sessionQuery, state.settings.timezone, day, {
+          maxContextChars: this.config.maxContextChars,
+        })
         if (!collected.messages.length) {
           return {
             empty: true,
             day,
-            message: `${day} 没有可汇总的普通用户消息。`,
+            message: `${day} 没有可汇总的对话内容。`,
             warnings: collected.warnings,
             sessionCount: collected.sessionCount,
+            contextCounts: collected.counts,
           }
         }
-        const prompts = buildSummaryPrompts({ day, timeZone: state.settings.timezone, messages: collected.messages })
+        const prompts = buildSummaryPrompts({
+          day,
+          timeZone: state.settings.timezone,
+          messages: collected.messages,
+          context: collected,
+          developerProfile: state.developerProfile,
+        })
         const inspectSummary = (value) =>
-          validateSummaryOutput(parseLlmJson(value), collected.messages, { maxCandidates: state.settings.maxCandidates })
+          validateSummaryOutput(parseLlmJson(value), collected.messages, {
+            maxCandidates: state.settings.maxCandidates,
+            context: collected,
+          })
         let raw = await this._llmText(prompts)
         let validation
         try {
@@ -476,17 +682,57 @@ export class KnowledgeService {
         }
         const provider = await this._getLlmChoices()
         const now = nowIso()
+        let similarityIndex = state.knowledgeIndex || null
+        let similarityWarning = null
+        if (state.connection) {
+          try {
+            similarityIndex = await this._refreshKnowledgeIndexInner()
+          } catch (error) {
+            similarityWarning = summarizeError(error)
+            similarityIndex = null
+          }
+        }
+        const similarityByFingerprint = new Map()
+        for (const item of validation.candidates) {
+          const similarity = { state: state.connection ? 'failed' : 'not_checked', hits: [], checked_at: nowIso() }
+          if (state.connection && similarityIndex) {
+            const hits = selectRecallCandidates(item, similarityIndex.items || [], 5)
+            if (!hits.length) {
+              similarity.state = 'done'
+            } else {
+              try {
+                const assessment = await this._llmText(buildSimilarityPrompt(item, hits))
+                const judged = parseSimilarityJudgement(assessment, hits)
+                const byPath = new Map(hits.map((hit) => [hit.path, hit]))
+                similarity.hits = judged
+                  .filter((entry) => entry.verdict !== 'not_similar')
+                  .map((entry) => ({
+                    ...(byPath.get(entry.path) || {}),
+                    path: entry.path,
+                    verdict: entry.verdict,
+                    reason: entry.reason || '',
+                  }))
+                similarity.state = 'done'
+              } catch (error) {
+                similarity.error = summarizeError(error)
+              }
+            }
+          }
+          similarityByFingerprint.set(item.fingerprint, similarity)
+        }
+        const warnings = [...collected.warnings]
+        if (similarityWarning) warnings.push({ message: `知识库相似度检查失败：${similarityWarning.message}` })
         const stored = await this.store.transact((draft) => {
           let replaced = 0
           for (const [candidateId, candidate] of Object.entries(draft.candidates)) {
-            if (candidate.day === day && candidate.status === 'pending_review') {
+            if (candidate.day === day && (candidate.status === 'pending_review' || candidate.status === 'deleted')) {
               delete draft.candidates[candidateId]
               replaced += 1
             }
           }
           const existingFingerprints = new Set(
             Object.values(draft.candidates)
-              .filter((candidate) => candidate.day === day && candidate.status !== 'superseded')
+              .filter((candidate) => candidate.day === day && candidate.status !== 'superseded' && candidate.status !== 'deleted')
               .map((candidate) => candidate.fingerprint),
           )
           let skippedExisting = 0
@@ -517,6 +763,7 @@ export class KnowledgeService {
               merge_target: null,
               merge_proposal: null,
               related: [],
+              similarity: clone(similarityByFingerprint.get(item.fingerprint) || { state: 'not_checked', hits: [] }),
               write_error: null,
             }
             draft.candidates[candidateId] = candidate
@@ -529,15 +776,22 @@ export class KnowledgeService {
             day,
             revision,
             summary: validation.summary,
+            dialogue_overview: validation.dialogue_overview || [],
+            open_questions: validation.open_questions || [],
+            topics: validation.topics || [],
+            context_counts: collected.counts,
             candidate_ids: created,
             status: created.length ? 'pending_review' : 'empty',
             message_count: collected.messages.length,
+            user_message_count: collected.counts.user_messages,
+            assistant_message_count: collected.counts.assistant_messages,
+            tool_event_count: collected.counts.tool_events,
             session_count: collected.sessionCount,
             issues: validation.issues,
             capped: validation.capped,
             replaced_pending: replaced,
             skipped_existing: skippedExisting,
-            warnings: collected.warnings,
+            warnings,
             llm: provider.selected || null,
             trigger: payload.trigger === 'scheduled' ? 'scheduled' : 'manual',
             created_at: now,
@@ -549,6 +803,7 @@ export class KnowledgeService {
             candidates: created.length,
             issues: validation.issues.length,
             message_count: collected.messages.length,
+            context_counts: collected.counts,
           })
           return { batch: clone(batch), candidates: created.map((candidateId) => clone(draft.candidates[candidateId])) }
         })
@@ -556,9 +811,12 @@ export class KnowledgeService {
           empty: false,
           day,
           ...stored,
-          warnings: collected.warnings,
+          warnings,
           sessionCount: collected.sessionCount,
           messageCount: collected.messages.length,
+          contextCounts: collected.counts,
+          dialogue_overview: validation.dialogue_overview || [],
+          open_questions: validation.open_questions || [],
         }
       })
     } catch (error) {
@@ -619,6 +877,7 @@ export class KnowledgeService {
         candidate.status = 'pending_review'
         candidate.merge_target = null
         candidate.merge_proposal = null
+        candidate.similarity = { state: 'not_checked', hits: [], checked_at: now }
         candidate.write_error = null
         candidate.conflict_reason = null
         candidate.revision = (candidate.revision || 1) + 1
@@ -627,6 +886,399 @@ export class KnowledgeService {
         return clone(candidate)
       }),
     )
+  }
+
+  _entryPath(value) {
+    const path = needText('path', value, 1, 500).replace(/^\/+/, '')
+    if (!path.endsWith('.md') || path.includes('\\') || path.split('/').includes('..')) {
+      invalid('path', value, '必须是知识库内的 .md 路径', '请从知识库列表中选择条目。')
+    }
+    return path
+  }
+
+  _shapeKnowledgeEntry(file) {
+    const parsed = parseKnowledgeEntryContent(file.content)
+    return {
+      path: file.path,
+      blob_sha: file.sha,
+      sha: file.sha,
+      name: parsed.name,
+      description: parsed.description,
+      type: parsed.type,
+      tags: parsed.tags || [],
+      body: parsed.body,
+      sources: parsed.sources,
+      created: parsed.created,
+      updated: parsed.updated,
+      html_url: file.htmlUrl || '',
+      content: file.content,
+    }
+  }
+
+  async getKnowledgeEntry(payload = {}) {
+    const path = this._entryPath(payload.path)
+    return this._withOpLock(async () => {
+      const github = await this._clientFromConnection()
+      const file = await github.readFile(path)
+      if (
+        !this.store.state.knowledgeIndex ||
+        !Array.isArray(this.store.state.knowledgeIndex.items) ||
+        this.store.state.knowledgeIndex.items.some((item) => typeof item.body !== 'string')
+      ) {
+        await this._refreshKnowledgeIndexInner(github)
+      }
+      return { ...this._shapeKnowledgeEntry(file), related: this._relatedForEntry(path) }
+    })
+  }
+
+  _relatedForEntry(path, limit = 5) {
+    const archived = this.store.state.archivedEntries || {}
+    const items = (this.store.state.knowledgeIndex?.items || []).filter((item) => !archived[item.path])
+    return findRelatedKnowledgeItems(items, path, { limit })
+  }
+
+  async relatedKnowledge(payload = {}) {
+    const path = this._entryPath(payload.path)
+    const limit = Math.min(Math.max(Number(payload.limit) || 5, 1), 20)
+    return this._withOpLock(async () => {
+      if (
+        !this.store.state.knowledgeIndex ||
+        !Array.isArray(this.store.state.knowledgeIndex.items) ||
+        this.store.state.knowledgeIndex.items.some((item) => typeof item.body !== 'string')
+      ) {
+        await this._refreshKnowledgeIndexInner()
+      }
+      const archived = this.store.state.archivedEntries || {}
+      const all = (this.store.state.knowledgeIndex?.items || []).filter((item) => !archived[item.path])
+      if (!all.some((item) => item.path === path)) {
+        throw new KbError('KNOWLEDGE_ENTRY_NOT_FOUND', `知识索引中找不到条目：${path}。请刷新索引后重试。`)
+      }
+      const items = findRelatedKnowledgeItems(all, path, { limit })
+      return { path, count: items.length, items }
+    })
+  }
+
+  async knowledgeHealth() {
+    const state = this.store.state
+    const archived = state.archivedEntries || {}
+    const items = (state.knowledgeIndex?.items || []).filter((item) => !archived[item.path])
+    return {
+      ...buildKnowledgeHealth(items),
+      index_updated_at: state.knowledgeIndex?.updated_at || '',
+      archived_excluded: Object.keys(archived).length,
+    }
+  }
+
+  async createKnowledgeEntry(payload = {}) {
+    const name = needText('name', payload.name, 1, 60)
+    const description = needText('description', payload.description, 1, 120)
+    const category = String(payload.category || payload.type || 'wiki').trim()
+    if (!['personal', 'procedure', 'wiki'].includes(category)) {
+      invalid('category', payload.category, '分类必须是 personal、procedure 或 wiki', '请选择分类后重试。')
+    }
+    const body = typeof payload.body === 'string' ? payload.body.trim() : ''
+    if (body.length < 1 || body.length > 12000) {
+      invalid('body', payload.body, '正文必须为 1-12000 个字符', '请修改正文后重试。')
+    }
+    const tags = normalizeTags(payload.tags)
+    return this._withOpLock(async () => {
+      const github = await this._clientFromConnection()
+      const listing = await github.listMarkdown()
+      const path = chooseNewPath({
+        rootDir: this.store.state.connection.rootDir || '',
+        candidate: { category, title: name },
+        occupiedPaths: (listing.items || []).map((item) => item.path),
+      })
+      const now = nowIso()
+      const content = buildKnowledgeMarkdown(
+        { title: name, category, summary: description, body, sources: [], tags },
+        { created: dayInTimeZone(Date.now(), this.store.state.settings.timezone), updated: now },
+      )
+      const result = await github.putFile(path, content, { message: `docs(kb): add ${name}` })
+      const change = {
+        change_id: newId('chg'),
+        path,
+        base_sha: '',
+        new_sha: result.fileSha || '',
+        commit_sha: result.commitSha || '',
+        commit_url: result.commitUrl || '',
+        before: '',
+        after: content,
+        action: 'create',
+        at: now,
+      }
+      await this.store.transact((state) => {
+        state.entryChanges = state.entryChanges && typeof state.entryChanges === 'object' ? state.entryChanges : {}
+        const history = Array.isArray(state.entryChanges[path]) ? state.entryChanges[path] : []
+        history.push(change)
+        state.entryChanges[path] = history
+        if (state.knowledgeIndex && Array.isArray(state.knowledgeIndex.items)) {
+          state.knowledgeIndex.items = state.knowledgeIndex.items.filter((item) => item.path !== path)
+          state.knowledgeIndex.items.push({
+            path,
+            sha: result.fileSha || '',
+            size: Buffer.byteLength(content, 'utf8'),
+            name,
+            description,
+            type: category,
+            body,
+            tags,
+            created: change.at.slice(0, 10),
+            updated: change.at,
+          })
+          state.knowledgeIndex.updated_at = now
+        }
+        appendAudit(state, 'knowledge_entry_created', {
+          path,
+          change_id: change.change_id,
+          commit_sha: change.commit_sha,
+        })
+      })
+      const entry = {
+        path,
+        blob_sha: result.fileSha || '',
+        sha: result.fileSha || '',
+        name,
+        description,
+        type: category,
+        tags,
+        body,
+        sources: [],
+        created: change.at.slice(0, 10),
+        updated: now,
+        html_url: result.fileUrl || '',
+        content,
+        commit_sha: change.commit_sha,
+        commit_url: change.commit_url,
+        related: this._relatedForEntry(path),
+      }
+      return { entry, change: clone(change), commit_sha: change.commit_sha, commit_url: change.commit_url }
+    })
+  }
+
+  async searchKnowledge(payload = {}) {
+    const query = needText('query', payload.query, 1, 200)
+    const limit = Math.min(Math.max(Number(payload.limit) || 10, 1), 50)
+    const type = payload.type ? String(payload.type).trim() : ''
+    if (type && !['personal', 'procedure', 'wiki'].includes(type)) invalid('type', payload.type, '分类必须是 personal、procedure 或 wiki', '请留空或选择分类。')
+    return this._withOpLock(async () => {
+      const state = this.store.state
+      if (!state.knowledgeIndex || !Array.isArray(state.knowledgeIndex.items) || state.knowledgeIndex.items.some((item) => typeof item.body !== 'string')) {
+        await this._refreshKnowledgeIndexInner()
+      }
+      const archived = this.store.state.archivedEntries || {}
+      const all = (this.store.state.knowledgeIndex?.items || []).filter((item) => !archived[item.path] && (!type || item.type === type))
+      const results = searchKnowledgeItems(all, query, { limit })
+      return {
+        query,
+        count: results.length,
+        results,
+        index_updated_at: this.store.state.knowledgeIndex?.updated_at || '',
+        archived_excluded: Object.keys(archived).length,
+      }
+    })
+  }
+
+  async archiveKnowledgeEntry(payload = {}) {
+    const path = this._entryPath(payload.path)
+    return this._withOpLock(async () => {
+      const github = await this._clientFromConnection()
+      const file = await github.readFile(path)
+      const parsed = parseKnowledgeEntryContent(file.content)
+      const record = { path, sha: file.sha, name: parsed.name, description: parsed.description, type: parsed.type, reason: String(payload.reason || '').trim().slice(0, 500), archived_at: nowIso() }
+      await this.store.transact((state) => {
+        state.archivedEntries = state.archivedEntries && typeof state.archivedEntries === 'object' ? state.archivedEntries : {}
+        state.archivedEntries[path] = record
+        appendAudit(state, 'knowledge_entry_archived', { path, reason: record.reason })
+      })
+      return { archived: record }
+    })
+  }
+
+  async restoreKnowledgeEntry(payload = {}) {
+    const path = this._entryPath(payload.path)
+    return this._withOpLock(async () => {
+      let restored = null
+      await this.store.transact((state) => {
+        state.archivedEntries = state.archivedEntries && typeof state.archivedEntries === 'object' ? state.archivedEntries : {}
+        restored = state.archivedEntries[path] || null
+        delete state.archivedEntries[path]
+        if (restored) appendAudit(state, 'knowledge_entry_restored', { path })
+      })
+      if (!restored) throw new KbError('ARCHIVE_NOT_FOUND', `找不到已归档的条目：${path}`)
+      return { restored }
+    })
+  }
+
+  async saveKnowledgeEntry(payload = {}) {
+    const path = this._entryPath(payload.path)
+    const baseSha = needText('base_sha', payload.base_sha, 1, 200)
+    const name = needText('name', payload.name, 1, 60)
+    const description = needText('description', payload.description, 1, 120)
+    const body = typeof payload.body === 'string' ? payload.body.trim() : ''
+    if (body.length < 1 || body.length > 12000) invalid('body', payload.body, '正文必须为 1-12000 个字符', '请修改正文后重试。')
+    const requestedCategory = payload.category === undefined ? '' : String(payload.category || '').trim()
+    if (requestedCategory && !['personal', 'procedure', 'wiki'].includes(requestedCategory)) {
+      invalid('category', payload.category, '分类必须是 personal、procedure 或 wiki', '请从分类列表中选择。')
+    }
+    const requestedTags = payload.tags === undefined ? null : normalizeTags(payload.tags)
+    return this._withOpLock(async () => {
+      const github = await this._clientFromConnection()
+      const file = await github.readFile(path)
+      if (file.sha !== baseSha) {
+        throw new KbError('KNOWLEDGE_ENTRY_CONFLICT', '该文件已被其他方式修改，当前版本已不是你的编辑基线。请重新加载后再编辑。', {
+          path,
+          expected_sha: baseSha,
+          actual_sha: file.sha,
+        })
+      }
+      const parsed = parseKnowledgeEntryContent(file.content)
+      const now = nowIso()
+      const nextCategory = requestedCategory || parsed.type || 'wiki'
+      const nextTags = requestedTags === null ? (parsed.tags || []) : requestedTags
+      if (
+        name === parsed.name &&
+        description === parsed.description &&
+        body === String(parsed.body || '').trim() &&
+        nextCategory === parsed.type &&
+        JSON.stringify(nextTags) === JSON.stringify(parsed.tags || [])
+      ) {
+        throw new KbError('KNOWLEDGE_ENTRY_NO_CHANGE', '内容没有变化，不需要保存。')
+      }
+      const nextContent = buildKnowledgeMarkdown(
+        {
+          title: name,
+          category: nextCategory,
+          summary: description,
+          body,
+          sources: parsed.sources,
+          tags: nextTags,
+        },
+        { created: parsed.created || now.slice(0, 10), updated: now },
+      )
+      const result = await github.putFile(path, nextContent, {
+        message: `docs(kb): edit ${name}`,
+        expectedSha: baseSha,
+      })
+      const newSha = result.fileSha || ''
+      const change = {
+        change_id: newId('chg'),
+        path,
+        base_sha: baseSha,
+        new_sha: newSha,
+        commit_sha: result.commitSha || '',
+        commit_url: result.commitUrl || '',
+        before: file.content,
+        after: nextContent,
+        action: 'edit',
+        at: now,
+      }
+      await this.store.transact((state) => {
+        state.entryChanges = state.entryChanges && typeof state.entryChanges === 'object' ? state.entryChanges : {}
+        const history = Array.isArray(state.entryChanges[path]) ? state.entryChanges[path] : []
+        history.push(change)
+        state.entryChanges[path] = history
+        if (state.knowledgeIndex && Array.isArray(state.knowledgeIndex.items)) {
+          const indexItem = state.knowledgeIndex.items.find((item) => item.path === path)
+          if (indexItem) {
+            indexItem.sha = newSha || indexItem.sha
+            indexItem.name = name
+            indexItem.description = description
+            indexItem.type = nextCategory
+            indexItem.tags = nextTags
+            indexItem.body = body
+            indexItem.size = Buffer.byteLength(nextContent, 'utf8')
+            indexItem.updated = now
+          }
+          state.knowledgeIndex.updated_at = now
+        }
+        appendAudit(state, 'knowledge_entry_saved', {
+          path,
+          change_id: change.change_id,
+          base_sha: baseSha,
+          new_sha: newSha,
+          commit_sha: change.commit_sha,
+        })
+      })
+      const entry = {
+        ...this._shapeKnowledgeEntry({ ...file, sha: newSha || file.sha, content: nextContent }),
+        commit_sha: change.commit_sha,
+        commit_url: change.commit_url,
+      }
+      return { entry: { ...entry, related: this._relatedForEntry(path) }, change: clone(change), commit_sha: change.commit_sha, commit_url: change.commit_url }
+    })
+  }
+
+  async deleteKnowledgeEntry(payload = {}) {
+    const path = this._entryPath(payload.path)
+    const baseSha = needText('base_sha', payload.base_sha || payload.sha, 1, 200)
+    return this._withOpLock(async () => {
+      const github = await this._clientFromConnection()
+      const file = await github.readFile(path)
+      if (file.sha !== baseSha) {
+        throw new KbError('KNOWLEDGE_ENTRY_CONFLICT', '该文件已被其他方式修改，当前版本已不是你的删除基线。请重新加载后再操作。', {
+          path,
+          expected_sha: baseSha,
+          actual_sha: file.sha,
+        })
+      }
+      const parsed = parseKnowledgeEntryContent(file.content)
+      const now = nowIso()
+      const result = await github.deleteFile(path, {
+        message: `docs(kb): delete ${parsed.name || path}`,
+        expectedSha: baseSha,
+      })
+      const change = {
+        change_id: newId('chg'),
+        path,
+        base_sha: baseSha,
+        new_sha: '',
+        commit_sha: result.commitSha || '',
+        commit_url: result.commitUrl || '',
+        before: file.content,
+        after: '',
+        action: 'delete',
+        at: now,
+      }
+      const affectedCandidateIds = []
+      await this.store.transact((state) => {
+        state.entryChanges = state.entryChanges && typeof state.entryChanges === 'object' ? state.entryChanges : {}
+        const history = Array.isArray(state.entryChanges[path]) ? state.entryChanges[path] : []
+        history.push(change)
+        state.entryChanges[path] = history
+        if (state.knowledgeIndex && Array.isArray(state.knowledgeIndex.items)) {
+          state.knowledgeIndex.items = state.knowledgeIndex.items.filter((item) => item.path !== path)
+          state.knowledgeIndex.updated_at = now
+        }
+        for (const candidate of Object.values(state.candidates)) {
+          if (candidate.path === path && ['written', 'merged'].includes(candidate.status)) {
+            candidate.status = 'deleted'
+            candidate.deleted_at = now
+            candidate.updated_at = now
+            affectedCandidateIds.push(candidate.candidate_id)
+            saveRevisionSnapshot(state, candidate, 'knowledge_entry_deleted')
+            appendAudit(state, 'candidate_marked_deleted', { candidate_id: candidate.candidate_id, path })
+          }
+        }
+        appendAudit(state, 'knowledge_entry_deleted', {
+          path,
+          change_id: change.change_id,
+          base_sha: baseSha,
+          commit_sha: change.commit_sha,
+          candidate_ids: affectedCandidateIds,
+        })
+      })
+      return { deleted: true, path, change: clone(change), commit_sha: change.commit_sha, commit_url: change.commit_url, candidate_ids: affectedCandidateIds }
+    })
+  }
+
+  async listKnowledgeEntryChanges(payload = {}) {
+    const path = payload.path ? this._entryPath(payload.path) : ''
+    const all = this.store.state.entryChanges || {}
+    let changes = []
+    if (path) changes = Array.isArray(all[path]) ? all[path] : []
+    else for (const list of Object.values(all)) if (Array.isArray(list)) changes.push(...list)
+    return { path: path || null, changes: clone(changes).sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))) }
   }
 
   async refreshKnowledgeIndex() {
@@ -642,7 +1294,7 @@ export class KnowledgeService {
     const warnings = []
     for (const entry of (listing.items || []).slice(0, this.config.maxIndexFiles || 200)) {
       const old = previousByPath.get(entry.path)
-      if (old && old.sha === entry.sha) {
+      if (old && old.sha === entry.sha && typeof old.body === 'string') {
         items.push(old)
         continue
       }
@@ -652,14 +1304,16 @@ export class KnowledgeService {
       }
       try {
         const file = await github.readFile(entry.path)
-        const frontmatter = parseFrontmatter(file.content)
+        const parsedEntry = parseKnowledgeEntryContent(file.content)
         items.push({
           path: entry.path,
           sha: entry.sha,
           size: entry.size,
-          name: frontmatter.name || entry.path.split('/').pop().replace(/\.md$/i, ''),
-          description: frontmatter.description || '',
-          type: frontmatter.type || '',
+          name: parsedEntry.name || entry.path.split('/').pop().replace(/\.md$/i, ''),
+          description: parsedEntry.description || '',
+          type: parsedEntry.type || '',
+          body: parsedEntry.body || '',
+          tags: parsedEntry.tags || [],
         })
       } catch (error) {
         warnings.push({ path: entry.path, reason: `读取失败：${error?.message || error}` })
@@ -674,7 +1328,26 @@ export class KnowledgeService {
     }
     await this.store.transact((state) => {
       state.knowledgeIndex = index
-      appendAudit(state, 'knowledge_index_refreshed', { count: items.length, warnings: warnings.length })
+      const warningPaths = new Set(warnings.map((warning) => warning.path).filter(Boolean))
+      const indexedPaths = new Set(items.map((item) => item.path))
+      const reconciledCandidateIds = []
+      if (!index.truncated) {
+        for (const candidate of Object.values(state.candidates)) {
+          if (
+            ['written', 'merged'].includes(candidate.status) &&
+            candidate.path &&
+            !indexedPaths.has(candidate.path) &&
+            !warningPaths.has(candidate.path)
+          ) {
+            candidate.status = 'deleted'
+            candidate.deleted_at = index.updated_at
+            candidate.updated_at = index.updated_at
+            reconciledCandidateIds.push(candidate.candidate_id)
+            saveRevisionSnapshot(state, candidate, 'knowledge_index_reconciled_deleted')
+          }
+        }
+      }
+      appendAudit(state, 'knowledge_index_refreshed', { count: items.length, warnings: warnings.length, reconciled_candidates: reconciledCandidateIds.length })
     })
     return clone(index)
   }
@@ -691,21 +1364,34 @@ export class KnowledgeService {
       const github = await this._clientFromConnection()
       if (!this.store.state.knowledgeIndex) await this._refreshKnowledgeIndexInner(github)
       const index = this.store.state.knowledgeIndex || { items: [] }
-      const hits = selectRecallCandidates(candidate, index.items || [], 5)
-      if (!hits.length) return this._writeNewCandidate(candidate, github, [])
+      const freshByPath = new Map((index.items || []).map((item) => [item.path, item]))
+      const recorded = candidate.similarity && candidate.similarity.state === 'done' && Array.isArray(candidate.similarity.hits)
+        ? candidate.similarity.hits.filter((hit) => hit && hit.verdict === 'same_abstraction' && freshByPath.has(hit.path))
+        : []
+      let same = []
+      let related = []
+      if (recorded.length) {
+        same = recorded.map((hit) => ({ ...freshByPath.get(hit.path), path: hit.path, verdict: hit.verdict, reason: hit.reason || '' }))
+        related = (candidate.similarity.hits || [])
+          .filter((hit) => hit && hit.verdict === 'related' && freshByPath.has(hit.path))
+          .map((hit) => ({ ...freshByPath.get(hit.path), path: hit.path, verdict: hit.verdict, reason: hit.reason || '' }))
+      } else {
+        const hits = selectRecallCandidates(candidate, index.items || [], 5)
+        if (!hits.length) return this._writeNewCandidate(candidate, github, [])
 
-      const assessment = await this._llmText(buildSimilarityPrompt(candidate, hits))
-      const judged = parseSimilarityJudgement(assessment, hits)
-      const byPath = new Map(hits.map((hit) => [hit.path, hit]))
-      const same = judged.filter((entry) => entry.verdict === 'same_abstraction').map((entry) => ({ ...byPath.get(entry.path), reason: entry.reason }))
-      const related = judged
-        .filter((entry) => entry.verdict === 'related')
-        .map((entry) => ({
-          path: entry.path,
-          name: byPath.get(entry.path)?.name || '',
-          description: byPath.get(entry.path)?.description || '',
-          reason: entry.reason,
-        }))
+        const assessment = await this._llmText(buildSimilarityPrompt(candidate, hits))
+        const judged = parseSimilarityJudgement(assessment, hits)
+        const byPath = new Map(hits.map((hit) => [hit.path, hit]))
+        same = judged.filter((entry) => entry.verdict === 'same_abstraction').map((entry) => ({ ...byPath.get(entry.path), reason: entry.reason }))
+        related = judged
+          .filter((entry) => entry.verdict === 'related')
+          .map((entry) => ({
+            path: entry.path,
+            name: byPath.get(entry.path)?.name || '',
+            description: byPath.get(entry.path)?.description || '',
+            reason: entry.reason,
+          }))
+      }
       if (!same.length) return this._writeNewCandidate(candidate, github, related)
 
       const target = same[0]
@@ -950,6 +1636,43 @@ export class KnowledgeService {
 
   async ignoreCandidate(payload = {}) {
     return this._resolveCandidate({ ...payload, mode: 'ignored' })
+  }
+
+  async bulkRejectCandidates(payload = {}) {
+    const ids = Array.isArray(payload.candidate_ids) ? [...new Set(payload.candidate_ids.map(String))].slice(0, 50) : []
+    if (!ids.length) invalid('candidate_ids', payload.candidate_ids, '至少选择一条候选', '请先勾选要拒绝的候选。')
+    const reason = String(payload.reason || '').trim().slice(0, 500)
+    const rejected = []
+    const failed = []
+    for (const candidateId of ids) {
+      try {
+        await this._resolveCandidate({ candidate_id: candidateId, reason })
+        rejected.push(candidateId)
+      } catch (error) {
+        failed.push({ candidate_id: candidateId, error: summarizeError(error) })
+      }
+    }
+    return { rejected, failed }
+  }
+
+  async deferCandidate(payload = {}) {
+    const candidateId = needText('candidate_id', payload.candidate_id)
+    const until = needText('until', payload.until, 10, 50)
+    if (Number.isNaN(Date.parse(until))) invalid('until', payload.until, '必须是可解析的日期时间', '例如 2026-12-17T09:00:00+08:00。')
+    return this._withOpLock(async () => {
+      const candidate = this.store.state.candidates[candidateId]
+      if (!candidate) throw new KbError('CANDIDATE_NOT_FOUND', `找不到候选条目：${candidateId}`)
+      if (!['pending_review', 'merge_pending', 'write_failed', 'conflict'].includes(candidate.status)) {
+        throw new KbError('INVALID_STATE', `当前状态（${candidate.status}）不能稍后处理。`)
+      }
+      return this.store.transact((state) => {
+        const current = state.candidates[candidateId]
+        current.snoozed_until = new Date(until).toISOString()
+        current.updated_at = nowIso()
+        appendAudit(state, 'candidate_deferred', { candidate_id: candidateId, until: current.snoozed_until })
+        return clone(current)
+      })
+    })
   }
 
   async _resolveCandidate(payload, status) {
