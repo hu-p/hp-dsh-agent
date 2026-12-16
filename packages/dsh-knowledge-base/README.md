@@ -20,16 +20,17 @@
 - v0.6.0 修复「候选审批」的筛选与详情脱节：默认筛选「待处理」且无候选时右侧显示空态，不再残留之前查看过的已拒绝候选；切换筛选会选中当前筛选的第一条并显示「当前 1/N」，每个筛选项显示数量。
 - v0.7.0 「用户画像」改为可编辑的 Markdown 文档（20,000 字以内），支持查看历史版本并恢复；候选详情可「沉淀为长期画像」，先生成待确认草稿，再由用户在画像页确认或拒绝。汇总时以画像文档作为跨天记忆注入。候选审批页的候选列表和详情卡片改为各自滚动，页面本身不再共用一条滚动条。
 - v0.8.0 所有标签页改为独立卡片滚动：页面头部和标签栏固定，每个标签内容在自身的 `kb-tab-pane` 卡片内超出滚动；画像称谓统一为「用户画像」。
+- v0.1.3 修复「插件 → 知识库」标签页高度塌陷：知识库根页面在自动高度的标签容器中只显示头部、主体被裁切；调整三个布局节点的 flex-basis 为 auto，使插件标签页自然撑开，同时保留左侧菜单入口的定高滚动行为。
 - v0.1.2 支持在浏览器中打开独立页面：在 DSH 知识库页头部点击「在浏览器中打开」，会在系统默认浏览器的新标签页打开完整页面；页面由 DSH Web 服务的 `/dsh-knowledge-base-web/` 提供，数据仍通过 `/dsh-knowledge-base/api` 读写。
 - v0.1.1 统一工具参数为标准 JSON Schema：补全状态、分类与画像类型枚举，数量参数使用整数类型，并完善条件必填说明，提升不同模型客户端的兼容性。
 - 所有候选状态流转和写入结果可追溯：候选、批次、修订快照和操作记录都保存在本机插件数据中。
 
 ## 安装
 
-插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-knowledge-base/` 目录。按插件单独打标签 `dsh-knowledge-base-v0.1.2`：
+插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-knowledge-base/` 目录。按插件单独打标签 `dsh-knowledge-base-v0.1.3`：
 
 ```bash
-dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.1.2&path:/packages/dsh-knowledge-base"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.1.3&path:/packages/dsh-knowledge-base"
 ```
 
 把 `desktop` 换成目标设备实际使用的 profile；也可以在 DSH 的「插件 → 添加插件」中填写同一地址。
