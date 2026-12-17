@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@hp/dsh-watchdog-plugin',
+  id: '@sanqianyu/dsh-watchdog-plugin',
   factory(require) {
     const React = require('react');
     const { createElement: h, useCallback, useEffect, useState } = React;

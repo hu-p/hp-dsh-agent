@@ -17,7 +17,7 @@
       var rootElement = document.getElementById('root')
       var registration = null
       for (var i = 0; i < registrations.length; i += 1) {
-        if (registrations[i] && registrations[i].id === '@hp/dsh-knowledge-base') {
+        if (registrations[i] && registrations[i].id === '@sanqianyu/dsh-knowledge-base') {
           registration = registrations[i]
           break
         }

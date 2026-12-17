@@ -1,5 +1,5 @@
 {
-  "name": "@hp/dsh-knowledge-base",
+  "name": "@sanqianyu/dsh-knowledge-base",
   "version": "0.1.4",
   "description": "DeepSeek Harness 知识库插件：从当日对话生成候选，经用户逐条审批后写入 GitHub 仓库。",
   "repository": {
@@ -8,7 +8,6 @@
     "directory": "packages/dsh-knowledge-base"
   },
   "type": "module",
-  "private": true,
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
