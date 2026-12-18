@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-copy-library
+      name: "@sanqianyu/dsh-copy-library"
+      config: {}

@@ -1,0 +1,41 @@
+{
+  "name": "@sanqianyu/dsh-copy-library",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness 文案库插件：管理常用文案，在会话输入框通过按钮面板或 / 候选快捷插入，支持分类、搜索、置顶、导出和导入。",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hu-p/hp-dsh-agent.git",
+    "directory": "packages/dsh-copy-library"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "docs",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    },
+    "manifestVersion": 1
+  }
+}

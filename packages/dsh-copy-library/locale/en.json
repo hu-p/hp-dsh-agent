@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Copy Library",
+    "description": "Save reusable text snippets and insert them from the conversation composer with a picker or slash candidates. Supports categories, search, pinning, export, and import."
+  }
+}
