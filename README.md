@@ -5,7 +5,7 @@ hp DeepSeek Harness 插件集合。
 ## 插件
 
 - `dsh-watchdog`：Watchdog 发版系统登录、部署配置查询与快速发版。
-- `dsh-knowledge-base`：把每天的 DeepSeek Harness 对话汇总为知识候选，经用户逐条审批后写入 GitHub 知识库；支持相似知识合并、知识条目 Markdown 编辑与删除、用户画像和知识库检索。
+- `dsh-knowledge-base`：把每天的 DeepSeek Harness 对话汇总为知识候选，经用户逐条审批后写入 GitHub 仓库或本地目录知识库；支持相似知识合并、知识条目 Markdown 编辑与删除、用户画像和知识库检索。
 - `dsh-copy-library`：常用文案库；在会话输入框点「文案」或输入 `/` 选中后插入草稿，支持左侧栏集中管理、分类搜索、置顶、JSON 导入导出。
 
 ## 安装单个插件（npm）
@@ -32,10 +32,10 @@ dsh plugin --profile desktop add @sanqianyu/dsh-copy-library
 
 ```bash
 dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.2&path:/packages/dsh-watchdog"
-dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.1.4&path:/packages/dsh-knowledge-base"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.1.5&path:/packages/dsh-knowledge-base"
 dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-copy-library-v0.1.0&path:/packages/dsh-copy-library"
 ```
 
-安装后打开「插件 → 知识库」，首次使用先在「设置」中配置 GitHub 仓库和 Token。
+安装后打开「插件 → 知识库」，首次使用先在「设置」中选择 GitHub 仓库（需填写 Token）或本地目录。
 
 文案库插件安装后，在任意会话的输入框点「文案」或输入 `/` 使用，左侧栏「文案库」管理；详细使用、导入导出格式和限制见 [`packages/dsh-copy-library/README.md`](packages/dsh-copy-library/README.md)。

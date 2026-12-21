@@ -17,6 +17,7 @@ import {
   validateTimeZone,
 } from './common.js'
 import { GitHubClient, testGitHubConnection } from './github.js'
+import { LocalClient, testLocalConnection } from './local.js'
 import {
   applyDeveloperProfileDocument,
   buildDeveloperProfileDocument,
@@ -225,9 +226,13 @@ export class KnowledgeService {
 
   _clientFromConnection() {
     const connection = this.store.state.connection
-    if (!connection) throw new KbError('NOT_CONNECTED', '尚未绑定 GitHub 仓库，请先在「设置」中测试并保存连接。')
+    if (!connection) throw new KbError('NOT_CONNECTED', '尚未绑定知识库存储（GitHub 仓库或本地目录），请先在「设置」中测试并保存连接。')
     if (!connection.canWrite) {
-      throw new KbError('REPO_READ_ONLY', '当前连接是只读的（permissions.push=false），不能执行写入。请更换有写权限的 Token 后重新测试。')
+      throw new KbError('REPO_READ_ONLY', '当前连接是只读的，不能执行写入。请重新连接有写权限的 GitHub 仓库或本地目录。')
+    }
+    if (connection.provider === 'local') {
+      if (!connection.rootDir) throw new KbError('LOCAL_DIR_MISSING', '本地知识库目录缺失，请在「设置」中重新测试并保存本地目录连接。')
+      return Promise.resolve(new LocalClient({ rootDir: connection.rootDir }))
     }
     return (async () => {
       const token = await this._readToken()
@@ -242,6 +247,13 @@ export class KnowledgeService {
         timeoutMs: this.config.timeoutMs || 20000,
       })
     })()
+  }
+
+  // chooseNewPath 生成的是仓库内相对路径：GitHub 模式带仓库内根目录前缀，本地目录模式直接用相对路径。
+  _connectionRootDir() {
+    const connection = this.store.state.connection
+    if (!connection) return ''
+    return connection.provider === 'local' ? '' : connection.rootDir || ''
   }
 
   async _getLlmChoices() {
@@ -532,13 +544,39 @@ export class KnowledgeService {
 
   async testConnection(payload = {}) {
     const existing = this.store.state.connection
+    const provider = payload.provider === 'local' || (payload.provider === undefined && existing?.provider === 'local')
+      ? 'local'
+      : 'github'
+    if (provider === 'local') {
+      let probe
+      try {
+        probe = await testLocalConnection({ rootDir: payload.rootDir ?? '' })
+      } catch (error) {
+        if (isKbError(error)) throw error
+        throw new KbError('LOCAL_ERROR', `测试本地目录连接失败：${error?.message || error}`)
+      }
+      const connection = { ...probe, connectedAt: nowIso() }
+      await this.store.transact((state) => {
+        state.connection = connection
+        state.knowledgeIndex = null
+        appendAudit(state, 'connection_tested', {
+          provider: 'local',
+          rootDir: probe.rootDir,
+          account: probe.account,
+          canWrite: probe.canWrite,
+          markdownCount: probe.markdownCount,
+        })
+      })
+      return { connection }
+    }
+    const previousGithub = existing && existing.provider !== 'local' ? existing : null
     const tokenInput = typeof payload.token === 'string' ? payload.token.trim() : ''
     const token = tokenInput || (await this._readToken())
     if (!token) invalid('token', '', 'GitHub Token 不能为空', '请输入有 repo 权限的 GitHub Personal Access Token。')
-    const owner = needText('owner', payload.owner ?? existing?.owner ?? '', 1, 100).replace(/^@/, '')
-    const repo = needText('repo', payload.repo ?? existing?.repo ?? '', 1, 100)
-    const branch = needText('branch', payload.branch ?? existing?.branch ?? 'main', 1, 200)
-    const rootDir = normalizeRootDir(payload.rootDir ?? existing?.rootDir ?? '')
+    const owner = needText('owner', payload.owner ?? previousGithub?.owner ?? '', 1, 100).replace(/^@/, '')
+    const repo = needText('repo', payload.repo ?? previousGithub?.repo ?? '', 1, 100)
+    const branch = needText('branch', payload.branch ?? previousGithub?.branch ?? 'main', 1, 200)
+    const rootDir = normalizeRootDir(payload.rootDir ?? previousGithub?.rootDir ?? '')
     if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner)) invalid('owner', owner, 'GitHub owner 只能包含字母、数字、连字符', '请检查仓库地址。')
     if (!/^[A-Za-z0-9._-]+$/.test(repo)) invalid('repo', repo, 'GitHub 仓库名包含非法字符', '请填写不含斜杠的仓库名。')
     if (/[\u0000-\u001f]/.test(branch)) invalid('branch', branch, '分支名包含控制字符', '请填写正确的分支名。')
@@ -563,11 +601,12 @@ export class KnowledgeService {
       )
     }
     await this._saveToken(token)
-    const connection = { ...probe, connectedAt: nowIso() }
+    const connection = { ...probe, provider: 'github', connectedAt: nowIso() }
     await this.store.transact((state) => {
       state.connection = connection
       state.knowledgeIndex = null
       appendAudit(state, 'connection_tested', {
+        provider: 'github',
         owner,
         repo,
         branch,
@@ -584,11 +623,14 @@ export class KnowledgeService {
     await this._withOpLock(async () => {
       const existing = this.store.state.connection
       if (!existing) return
-      await this._deleteToken()
+      const provider = existing.provider === 'local' ? 'local' : 'github'
+      if (provider === 'github') await this._deleteToken()
       await this.store.transact((state) => {
         state.connection = null
         state.knowledgeIndex = null
-        appendAudit(state, 'connection_unbound', { owner: existing.owner, repo: existing.repo, branch: existing.branch })
+        appendAudit(state, 'connection_unbound', provider === 'local'
+          ? { provider, rootDir: existing.rootDir }
+          : { provider, owner: existing.owner, repo: existing.repo, branch: existing.branch })
       })
     })
     return { connection: null }
@@ -985,7 +1027,7 @@ export class KnowledgeService {
       const github = await this._clientFromConnection()
       const listing = await github.listMarkdown()
       const path = chooseNewPath({
-        rootDir: this.store.state.connection.rootDir || '',
+        rootDir: this._connectionRootDir(),
         candidate: { category, title: name },
         occupiedPaths: (listing.items || []).map((item) => item.path),
       })
@@ -1445,7 +1487,7 @@ export class KnowledgeService {
   async _writeNewCandidate(candidate, github, related = []) {
     const index = this.store.state.knowledgeIndex || { items: [] }
     const path = chooseNewPath({
-      rootDir: this.store.state.connection.rootDir,
+      rootDir: this._connectionRootDir(),
       candidate,
       occupiedPaths: (index.items || []).map((item) => item.path),
     })

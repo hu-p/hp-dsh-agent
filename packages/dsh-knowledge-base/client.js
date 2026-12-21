@@ -810,8 +810,8 @@ window.__ModuleLoader__.load({
         h('div', { className: 'kb-inline kb-actionbar' },
           h(Button, { variant: 'primary', disabled: Boolean(busy) || !hasConnection, onClick: generate },
             busy === 'generate_summary' ? '正在汇总…' : '生成今日汇总'),
-          h(Button, { disabled: Boolean(busy) || !hasConnection, onClick: refresh }, busy === 'refresh_index' ? '刷新中…' : '刷新仓库索引'),
-          !hasConnection ? h('span', { className: 'kb-small kb-muted' }, '请先在「设置」中连接 GitHub 仓库。') :
+          h(Button, { disabled: Boolean(busy) || !hasConnection, onClick: refresh }, busy === 'refresh_index' ? '刷新中…' : '刷新知识索引'),
+          !hasConnection ? h('span', { className: 'kb-small kb-muted' }, '请先在「设置」中连接 GitHub 仓库或本地目录。') :
             !llmAvailable ? h('span', { className: 'kb-small' }, '当前没有可用的模型提供方，请在 DSH 中配置。') : null),
         latest
           ? h('section', { className: 'kb-section' },
@@ -955,7 +955,7 @@ window.__ModuleLoader__.load({
           h('input', { className: 'kb-input', placeholder: '例如：不准确、太琐碎、已有知识', value: rejectReason, onChange: (e) => setRejectReason(e.target.value) })) : null,
         !editing && topActions.length ? h('div', { className: 'kb-detail-actions' }, topActions) : null,
 
-        candidate.status === 'merge_pending' ? h('div', { className: 'kb-notice kb-notice--ok', style: { marginTop: '10px' } }, '检测到相似内容。请核对合并差异后确认，确认前不会写入仓库。') : null,
+        candidate.status === 'merge_pending' ? h('div', { className: 'kb-notice kb-notice--ok', style: { marginTop: '10px' } }, '检测到相似内容。请核对合并差异后确认，确认前不会写入知识库。') : null,
         candidate.conflict_reason ? h('div', { className: 'kb-notice kb-notice--err', style: { marginTop: '10px' } }, candidate.conflict_reason) : null,
         candidate.status === 'write_failed' && candidate.write_error ? h('div', { className: 'kb-notice kb-notice--err', style: { marginTop: '10px' } }, `写入失败：${errValue(candidate.write_error)}`) : null,
         candidate.status === 'deleted' ? h('div', { className: 'kb-notice', style: { marginTop: '10px' } }, '这个知识条目已删除。重新生成该日汇总后，会按最新知识库重新检查并生成候选。') : null,
@@ -1047,6 +1047,7 @@ window.__ModuleLoader__.load({
     function KnowledgeView({ snap, busy, runAction }) {
       const index = snap.knowledgeIndex
       const connection = snap.connection
+      const isLocal = Boolean(connection && connection.provider === 'local')
       const health = snap.knowledgeHealth || null
       const [entry, setEntry] = useState(null)
       const [entryLoading, setEntryLoading] = useState('')
@@ -1149,7 +1150,10 @@ window.__ModuleLoader__.load({
         setFormError('')
         const result = await runAction('knowledge_entry_save', {
           path: entry.path, base_sha: entry.sha || entry.blob_sha, name, description, body, category, tags,
-        }, (data) => `已保存：${String((data && data.commit_sha) || '').slice(0, 12)}。`)
+        }, (data) => {
+          const sha = String((data && data.commit_sha) || '').slice(0, 12)
+          return sha ? `已保存：${sha}。` : '已保存。'
+        })
         if (result) {
           setEntry(result.entry || entry)
           setEditing(false)
@@ -1188,7 +1192,7 @@ window.__ModuleLoader__.load({
       }
 
       if (!connection) {
-        return h('div', { className: 'kb-empty' }, '还没有连接 GitHub 仓库。请到「设置」完成连接，然后刷新知识库索引。')
+        return h('div', { className: 'kb-empty' }, '还没有连接知识库存储。请到「设置」连接 GitHub 仓库或本地目录，然后刷新知识库索引。')
       }
 
       if (entry) {
@@ -1221,12 +1225,16 @@ window.__ModuleLoader__.load({
               h('div', { className: 'kb-detail-actions' },
                 h(Button, { variant: 'primary', disabled: Boolean(busy), onClick: () => void saveEntry() }, busy === 'knowledge_entry_save' ? '保存中…' : '保存修改'),
                 h(Button, { disabled: Boolean(busy), onClick: cancelEdit }, '取消编辑')),
-              h('p', { className: 'kb-hint' }, '保存会直接向 GitHub 写一条 commit；若文件已被其他方式修改，会提示冲突并保留远端内容。'))
+              h('p', { className: 'kb-hint' }, isLocal
+                ? '保存会直接写入本地文件；若文件已被其他方式修改，会提示冲突并保留磁盘上的当前内容。'
+                : '保存会直接向 GitHub 写一条 commit；若文件已被其他方式修改，会提示冲突并保留远端内容。'))
               : null,
 
             deleteOpen ? h('div', { className: 'kb-section kb-danger-zone' },
               h('h4', { className: 'kb-section-title' }, '删除知识条目'),
-              h('p', { className: 'kb-hint' }, `将从 GitHub 仓库删除 ${entry.path}，并写入一条删除 commit。原 candidate 与来源引用保留在本地历史中，文件仍可从 Git 历史找回。`),
+              h('p', { className: 'kb-hint' }, isLocal
+                ? `将从本地目录删除 ${entry.path}。原 candidate 与来源引用保留在本地历史中，修改历史会保留删除前的正文；该文件会被直接从磁盘移除，请确认已有备份。`
+                : `将从 GitHub 仓库删除 ${entry.path}，并写入一条删除 commit。原 candidate 与来源引用保留在本地历史中，文件仍可从 Git 历史找回。`),
               h('label', { className: 'kb-inline' }, h('input', { type: 'checkbox', checked: deleteChecked, onChange: (e) => setDeleteChecked(e.target.checked) }), ' 我确认删除这个知识条目'),
               deleteError ? h('div', { className: 'kb-notice kb-notice--err', role: 'alert' }, deleteError) : null,
               h('div', { className: 'kb-detail-actions' },
@@ -1242,7 +1250,9 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'kb-field-label' }, '创建时间'), h('div', { className: 'kb-field-value' }, entry.created || '—'),
                 h('div', { className: 'kb-field-label' }, '更新时间'), h('div', { className: 'kb-field-value' }, entry.updated || '—'),
                 h('div', { className: 'kb-field-label' }, '文件 SHA'), h('div', { className: 'kb-field-value kb-mono' }, entry.sha || entry.blob_sha || '—')),
-              h('p', { className: 'kb-small kb-muted', style: { marginTop: '10px' } }, '最近提交成功后，这里显示新的 SHA；修改前请先点「编辑」。')) : null,
+              h('p', { className: 'kb-small kb-muted', style: { marginTop: '10px' } }, isLocal
+                ? '最近写入成功后，这里显示新的内容指纹（SHA-256）；修改前请先点「编辑」。'
+                : '最近提交成功后，这里显示新的 SHA；修改前请先点「编辑」。')) : null,
 
             h('div', { className: 'kb-section' },
               h('h4', { className: 'kb-section-title' }, '正文'),
@@ -1267,14 +1277,14 @@ window.__ModuleLoader__.load({
 
             entry.sources && entry.sources.length ? null : h('p', { className: 'kb-hint' }, '该文件没有 Sources 区块；仍可编辑，但原来源可能无法追溯。'),
             h('div', { className: 'kb-inline', style: { marginTop: '14px' } },
-              h('a', { className: 'kb-link kb-small', href: hrefFor(entry.path), target: '_blank', rel: 'noreferrer' }, '在 GitHub 中查看文件 ↗'),
+              hrefFor(entry.path) ? h('a', { className: 'kb-link kb-small', href: hrefFor(entry.path), target: '_blank', rel: 'noreferrer' }, '在 GitHub 中查看文件 ↗') : null,
               entry.commit_url ? h('a', { className: 'kb-link kb-small', href: entry.commit_url, target: '_blank', rel: 'noreferrer' }, '查看最近提交 ↗') : null),
 
             showHistory ? h('div', { className: 'kb-section kb-entry-history' },
               h('h4', { className: 'kb-section-title' }, `修改历史（${history.length}）`),
               historyLoading ? h('div', { className: 'kb-muted' }, '正在读取修改历史…') :
                 history.length ? history.map((change) => h('details', { key: change.change_id || change.commit_sha || change.at, className: 'kb-history-item' },
-                  h('summary', null, `${fmtTime(change.at)} · ${change.action === 'delete' ? '删除' : '编辑'} · ${String(change.commit_sha || '').slice(0, 12)} · ${change.path || entry.path}`),
+                  h('summary', null, [fmtTime(change.at), change.action === 'delete' ? '删除' : '编辑', String(change.commit_sha || '').slice(0, 12), change.path || entry.path].filter(Boolean).join(' · ')),
                   h('div', { className: 'kb-small' }, `base ${String(change.base_sha || '').slice(0, 12)} → ${String(change.new_sha || '').slice(0, 12)}`),
                   change.commit_url ? h('a', { className: 'kb-link kb-small', href: change.commit_url, target: '_blank', rel: 'noreferrer' }, '查看 commit ↗') : null,
                   h('details', null, h('summary', { className: 'kb-small' }, '修改前'), h('pre', { className: 'kb-raw' }, change.before || '')),
@@ -1285,7 +1295,7 @@ window.__ModuleLoader__.load({
       return h('div', null,
         h('div', { className: 'kb-inline', style: { justifyContent: 'space-between', marginBottom: '10px' } },
           h('div', null,
-            h('strong', null, '仓库知识索引'),
+            h('strong', null, '知识库索引'),
             h('span', { className: 'kb-small kb-muted' }, index ? ` · 更新于 ${fmtTime(index.updated_at)}` : ' · 还没有刷新')),
           h('div', { className: 'kb-inline' },
             h(Button, { variant: 'primary', disabled: Boolean(busy), onClick: beginCreate }, '新建条目'),
@@ -1300,7 +1310,9 @@ window.__ModuleLoader__.load({
           health.top_tags && health.top_tags.length ? h('span', { className: 'kb-small kb-muted' }, `标签：${health.top_tags.map((tag) => `${tag.tag} × ${tag.count}`).join(' · ')}`) : null) : null,
         createOpen ? h('div', { className: 'kb-section' },
           h('h4', { className: 'kb-section-title' }, '新建知识条目'),
-          h('p', { className: 'kb-hint' }, '手动新建一个知识条目，提交时直接向 GitHub 写一条 commit。内容须是独立、可复用的知识。'),
+          h('p', { className: 'kb-hint' }, isLocal
+            ? '手动新建一个知识条目，提交时直接写入本地目录。内容须是独立、可复用的知识。'
+            : '手动新建一个知识条目，提交时直接向 GitHub 写一条 commit。内容须是独立、可复用的知识。'),
           createError ? h('div', { className: 'kb-notice kb-notice--err' }, createError) : null,
           h('div', { className: 'kb-form-item' }, h('label', null, '标题（1–60 字）'), h('input', { className: 'kb-input', value: createForm.name, onChange: (e) => setCreateForm({ ...createForm, name: e.target.value }) })),
           h('div', { className: 'kb-form-item', style: { marginTop: '10px' } }, h('label', null, '分类'), h('select', { className: 'kb-select', value: createForm.category, onChange: (e) => setCreateForm({ ...createForm, category: e.target.value }) },
@@ -1333,12 +1345,14 @@ window.__ModuleLoader__.load({
                   h('td', null, h('button', { type: 'button', className: 'kb-link kb-link-button', onClick: () => void openEntry(item.path) }, item.name || '—')),
                   h('td', null, CATEGORY_LABELS[item.type] || item.type || '—'),
                   h('td', null, item.description || '—'),
-                  h('td', null, h('a', { className: 'kb-link kb-mono', href: hrefFor(item.path), target: '_blank', rel: 'noreferrer' }, item.path)),
+                  h('td', null, hrefFor(item.path)
+                    ? h('a', { className: 'kb-link kb-mono', href: hrefFor(item.path), target: '_blank', rel: 'noreferrer' }, item.path)
+                    : h('span', { className: 'kb-mono' }, item.path)),
                   h('td', null, h(Button, { small: true, disabled: entryLoading === item.path, onClick: () => void openEntry(item.path) }, entryLoading === item.path ? '读取中…' : '打开 / 编辑')))))))
-            : h('div', { className: 'kb-empty' }, '仓库中还没有知识条目。')
-          : h('div', { className: 'kb-empty' }, '尚未读取仓库索引。点击「刷新索引」查看已有知识条目。'),
+            : h('div', { className: 'kb-empty' }, '知识库中还没有知识条目。')
+          : h('div', { className: 'kb-empty' }, '尚未读取知识库索引。点击「刷新索引」查看已有知识条目。'),
         index && index.warnings && index.warnings.length ? h('ul', { className: 'kb-warning-list' }, index.warnings.map((warning, i) => h('li', { key: i }, toText(warning, 240)))) : null,
-        index && index.truncated ? h('p', { className: 'kb-hint' }, '仓库条目较多，索引只展示了前 200 条。') : null)
+        index && index.truncated ? h('p', { className: 'kb-hint' }, '知识库条目较多，索引只展示了前 200 条。') : null)
     }
 
     function auditSummary(audit) {
@@ -1364,22 +1378,45 @@ window.__ModuleLoader__.load({
 
     function ConnectionPanel({ snap, runAction, busy }) {
       const connection = snap.connection
-      const [owner, setOwner] = useState(connection ? connection.owner : '')
-      const [repo, setRepo] = useState(connection ? connection.repo : '')
-      const [branch, setBranch] = useState(connection ? connection.branch : 'main')
-      const [rootDir, setRootDir] = useState(connection ? (connection.rootDir || '') : '')
+      const connectionIsLocal = Boolean(connection && connection.provider === 'local')
+      const existingProvider = connectionIsLocal ? 'local' : 'github'
+      const githubConnection = connection && !connectionIsLocal ? connection : null
+      const localConnection = connectionIsLocal ? connection : null
+      const [provider, setProvider] = useState(existingProvider)
+      const [owner, setOwner] = useState(githubConnection ? githubConnection.owner : '')
+      const [repo, setRepo] = useState(githubConnection ? githubConnection.repo : '')
+      const [branch, setBranch] = useState(githubConnection ? githubConnection.branch : 'main')
+      const [rootDir, setRootDir] = useState(githubConnection ? (githubConnection.rootDir || '') : '')
+      const [localDir, setLocalDir] = useState(localConnection ? (localConnection.rootDir || '') : '')
       const [token, setToken] = useState('')
       const [localError, setLocalError] = useState('')
 
       useEffect(() => {
-        setOwner(connection ? connection.owner : '')
-        setRepo(connection ? connection.repo : '')
-        setBranch(connection ? connection.branch : 'main')
-        setRootDir(connection ? (connection.rootDir || '') : '')
+        setProvider(existingProvider)
+        setOwner(githubConnection ? githubConnection.owner : '')
+        setRepo(githubConnection ? githubConnection.repo : '')
+        setBranch(githubConnection ? githubConnection.branch : 'main')
+        setRootDir(githubConnection ? (githubConnection.rootDir || '') : '')
+        setLocalDir(localConnection ? (localConnection.rootDir || '') : '')
         setLocalError('')
-      }, [connection && connection.connectedAt, connection && connection.owner, connection && connection.repo, connection && connection.branch, connection && connection.rootDir])
+      }, [connection && connection.connectedAt, connection && connection.provider, connection && connection.owner, connection && connection.repo, connection && connection.branch, connection && connection.rootDir])
 
       const test = () => {
+        if (provider === 'local') {
+          if (!localDir.trim()) {
+            setLocalError('请填写本地知识库目录（绝对路径，支持 ~ 开头）。')
+            return
+          }
+          setLocalError('')
+          void (async () => {
+            await runAction('test_connection', { provider: 'local', rootDir: localDir.trim() }, (data) => {
+              const info = (data && data.connection) || {}
+              const count = Number(info.markdownCount) || 0
+              return `连接成功：本地目录 ${info.rootDir || localDir.trim()}${count ? `，已有 ${count} 个 Markdown 文件` : '，目录为空'}。`
+            })
+          })()
+          return
+        }
         if (!owner.trim() || !repo.trim() || !branch.trim()) {
           setLocalError('请填写 GitHub Owner、仓库名和分支。')
           return
@@ -1387,6 +1424,7 @@ window.__ModuleLoader__.load({
         setLocalError('')
         void (async () => {
           const result = await runAction('test_connection', {
+            provider: 'github',
             owner: owner.trim(), repo: repo.trim(), branch: branch.trim(), rootDir: rootDir.trim(),
             ...(token.trim() ? { token: token.trim() } : {}),
           }, (data) => `连接成功：${data.connection.owner}/${data.connection.repo}（${data.connection.account || 'GitHub 账号'}），具备可写权限。`)
@@ -1394,33 +1432,70 @@ window.__ModuleLoader__.load({
         })()
       }
       const unbind = () => {
-        if (window.confirm('确定解除当前 GitHub 连接？已保存的 Token 会被删除，知识库内容不会受影响。')) {
-          void runAction('unbind', {}, '已解除 GitHub 连接。')
+        const message = connectionIsLocal
+          ? '确定解除当前本地目录连接？知识库 Markdown 文件会保留在磁盘上，只清除插件中的连接。'
+          : '确定解除当前 GitHub 连接？已保存的 Token 会被删除，知识库内容不会受影响。'
+        if (window.confirm(message)) {
+          void runAction('unbind', {}, connectionIsLocal ? '已解除本地目录连接。' : '已解除 GitHub 连接。')
         }
       }
 
       return h('div', { className: 'kb-settings-block' },
-        h('h3', null, 'GitHub 仓库连接'),
-        h('p', { className: 'kb-hint' }, '只支持 GitHub。Token 仅保存在本机 DSH 凭证存储，不写入插件数据文件或仓库。需要对该仓库有 Contents 写权限。'),
+        h('h3', null, '知识库存储连接'),
+        h('p', { className: 'kb-hint' }, '选择知识库存放位置：GitHub 仓库（带 Git 提交历史）或本地目录（直接读写 Markdown 文件）。'),
         connection ? h('div', { className: 'kb-field-grid', style: { marginBottom: '12px' } },
-          h('div', { className: 'kb-field-label' }, '当前仓库'), h('div', { className: 'kb-field-value' }, h('a', { className: 'kb-link', href: connection.repoHtmlUrl, target: '_blank', rel: 'noreferrer' }, `${connection.owner}/${connection.repo} ↗`)),
-          h('div', { className: 'kb-field-label' }, '分支'), h('div', { className: 'kb-field-value kb-mono' }, connection.branch),
-          h('div', { className: 'kb-field-label' }, '根目录'), h('div', { className: 'kb-field-value kb-mono' }, connection.rootDir || '（仓库根目录）'),
-          h('div', { className: 'kb-field-label' }, '账号'), h('div', { className: 'kb-field-value' }, connection.account || '—'),
-          h('div', { className: 'kb-field-label' }, '权限'), h('div', { className: 'kb-field-value' }, connection.canWrite ? '可读 + 可写' : '只读（不能存储）'),
-          connection.isEmpty ? h('div', { className: 'kb-field-label' }, '仓库状态') : null, connection.isEmpty ? h('div', { className: 'kb-field-value' }, '空仓库，首次写入时创建首个提交') : null) : null,
-        h('div', { className: 'kb-form-grid' },
-          h('div', { className: 'kb-form-item' }, h('label', null, 'GitHub Owner / 组织'), h('input', { className: 'kb-input', value: owner, onChange: (e) => setOwner(e.target.value), placeholder: '例如 hu-p' })),
-          h('div', { className: 'kb-form-item' }, h('label', null, '仓库名'), h('input', { className: 'kb-input', value: repo, onChange: (e) => setRepo(e.target.value), placeholder: '例如 my-knowledge-base' })),
-          h('div', { className: 'kb-form-item' }, h('label', null, '分支'), h('input', { className: 'kb-input', value: branch, onChange: (e) => setBranch(e.target.value), placeholder: 'main' })),
-          h('div', { className: 'kb-form-item' }, h('label', null, '仓库内根目录（可选）'), h('input', { className: 'kb-input', value: rootDir, onChange: (e) => setRootDir(e.target.value), placeholder: '留空使用仓库根目录' })),
-          h('div', { className: 'kb-form-item', style: { gridColumn: '1 / -1' } }, h('label', null, 'GitHub Personal Access Token'), h('input', { className: 'kb-input', type: 'password', value: token, autoComplete: 'off', onChange: (e) => setToken(e.target.value), placeholder: snap.credential && snap.credential.configured ? `已保存（尾号 ${snap.credential.tail || '****'}），留空则沿用` : 'ghp_… 或 github_pat_…' })),
-          ),
+          ...(connectionIsLocal
+            ? [
+                h('div', { className: 'kb-field-label' }, '当前存储'),
+                h('div', { className: 'kb-field-value' }, '本地目录'),
+                h('div', { className: 'kb-field-label' }, '本地目录'),
+                h('div', { className: 'kb-field-value kb-mono' }, connection.rootDir || '—'),
+                h('div', { className: 'kb-field-label' }, '权限'),
+                h('div', { className: 'kb-field-value' }, connection.canWrite ? '可读 + 可写' : '只读（不能存储）'),
+                connection.isEmpty ? h('div', { className: 'kb-field-label' }, '目录状态') : null,
+                connection.isEmpty ? h('div', { className: 'kb-field-value' }, '空目录，首次写入时创建 Markdown 文件') : null,
+              ]
+            : [
+                h('div', { className: 'kb-field-label' }, '当前仓库'),
+                h('div', { className: 'kb-field-value' }, h('a', { className: 'kb-link', href: connection.repoHtmlUrl, target: '_blank', rel: 'noreferrer' }, `${connection.owner}/${connection.repo} ↗`)),
+                h('div', { className: 'kb-field-label' }, '分支'),
+                h('div', { className: 'kb-field-value kb-mono' }, connection.branch),
+                h('div', { className: 'kb-field-label' }, '根目录'),
+                h('div', { className: 'kb-field-value kb-mono' }, connection.rootDir || '（仓库根目录）'),
+                h('div', { className: 'kb-field-label' }, '账号'),
+                h('div', { className: 'kb-field-value' }, connection.account || '—'),
+                h('div', { className: 'kb-field-label' }, '权限'),
+                h('div', { className: 'kb-field-value' }, connection.canWrite ? '可读 + 可写' : '只读（不能存储）'),
+                connection.isEmpty ? h('div', { className: 'kb-field-label' }, '仓库状态') : null,
+                connection.isEmpty ? h('div', { className: 'kb-field-value' }, '空仓库，首次写入时创建首个提交') : null,
+              ])) : null,
+        h('div', { className: 'kb-inline', role: 'group', 'aria-label': '知识库存储位置', style: { marginBottom: '8px' } },
+          h('button', { type: 'button', className: `kb-btn ${provider === 'github' ? 'kb-btn--primary' : ''}`, 'aria-pressed': provider === 'github', onClick: () => { setProvider('github'); setLocalError('') } }, 'GitHub 仓库'),
+          h('button', { type: 'button', className: `kb-btn ${provider === 'local' ? 'kb-btn--primary' : ''}`, 'aria-pressed': provider === 'local', onClick: () => { setProvider('local'); setLocalError('') } }, '本地目录')),
+        connection && existingProvider !== provider ? h('p', { className: 'kb-hint' }, '保存后会切换知识库存储位置并清空已缓存的索引；已有知识文件不会被删除。') : null,
+        provider === 'local'
+          ? h('div', null,
+              h('div', { className: 'kb-form-grid' },
+                h('div', { className: 'kb-form-item', style: { gridColumn: '1 / -1' } },
+                  h('label', null, '本地目录（绝对路径，支持 ~）'),
+                  h('input', { className: 'kb-input', value: localDir, onChange: (e) => setLocalDir(e.target.value), placeholder: '例如 ~/knowledge 或 /Users/name/knowledge' }))),
+              h('p', { className: 'kb-hint', style: { marginTop: '8px' } }, '知识条目以 Markdown 文件存放在该目录。目录不存在时会在保存时自动创建；插件只读写其中的 .md 文件，不改动其它文件。'))
+          : h('div', null,
+              h('p', { className: 'kb-hint' }, 'Token 仅保存在本机 DSH 凭证存储，不写入插件数据文件或仓库。需要对该仓库有 Contents 写权限。'),
+              h('div', { className: 'kb-form-grid' },
+                h('div', { className: 'kb-form-item' }, h('label', null, 'GitHub Owner / 组织'), h('input', { className: 'kb-input', value: owner, onChange: (e) => setOwner(e.target.value), placeholder: '例如 hu-p' })),
+                h('div', { className: 'kb-form-item' }, h('label', null, '仓库名'), h('input', { className: 'kb-input', value: repo, onChange: (e) => setRepo(e.target.value), placeholder: '例如 my-knowledge-base' })),
+                h('div', { className: 'kb-form-item' }, h('label', null, '分支'), h('input', { className: 'kb-input', value: branch, onChange: (e) => setBranch(e.target.value), placeholder: 'main' })),
+                h('div', { className: 'kb-form-item' }, h('label', null, '仓库内根目录（可选）'), h('input', { className: 'kb-input', value: rootDir, onChange: (e) => setRootDir(e.target.value), placeholder: '留空使用仓库根目录' })),
+                h('div', { className: 'kb-form-item', style: { gridColumn: '1 / -1' } }, h('label', null, 'GitHub Personal Access Token'), h('input', { className: 'kb-input', type: 'password', value: token, autoComplete: 'off', onChange: (e) => setToken(e.target.value), placeholder: snap.credential && snap.credential.configured ? `已保存（尾号 ${snap.credential.tail || '****'}），留空则沿用` : 'ghp_… 或 github_pat_…' })),
+                )),
         localError ? h('div', { className: 'kb-notice kb-notice--err' }, localError) : null,
         h('div', { className: 'kb-inline', style: { marginTop: '10px' } },
           h(Button, { variant: 'primary', disabled: Boolean(busy), onClick: test }, busy === 'test_connection' ? '测试连接中…' : '测试连接并保存'),
           connection ? h(Button, { variant: 'danger', disabled: Boolean(busy), onClick: unbind }, '解除连接') : null),
-        h('p', { className: 'kb-hint' }, '「测试连接并保存」会验证仓库、分支和写权限，然后保存连接。只读 Token 会被拒绝。'))
+        h('p', { className: 'kb-hint' }, provider === 'local'
+          ? '「测试连接并保存」会校验目录读写权限，并列出其中的 Markdown 文件。'
+          : '「测试连接并保存」会验证仓库、分支和写权限，然后保存连接。只读 Token 会被拒绝。'))
     }
 
     function SettingsPanel({ snap, runAction, busy }) {
@@ -1713,6 +1788,13 @@ window.__ModuleLoader__.load({
       if (loadError && !snap) return h('div', { className: 'kb-page' }, h('h2', { className: 'kb-title' }, '知识库'), h('div', { className: 'kb-notice kb-notice--err' }, `无法加载知识库：${loadError}`))
 
       const safeSnap = snap || { day: '', settings: {}, connection: null, counts: {}, candidates: [], audits: [], knowledgeIndex: null, llm: { providers: [] } }
+      const conn = safeSnap.connection
+      const connIsLocal = Boolean(conn && conn.provider === 'local')
+      const connChip = conn
+        ? (connIsLocal
+            ? `本地 · ${String(conn.rootDir || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || conn.rootDir || '目录'}`
+            : `GitHub · ${conn.owner}/${conn.repo}`)
+        : '未连接'
       const tabs = [
         ['today', '今日汇总', 0], ['candidates', '候选审批', safeSnap.counts.pending || 0], ['knowledge', '知识库', 0], ['profile', '用户画像', 0], ['logs', '操作记录', 0], ['settings', '设置', 0],
       ]
@@ -1734,9 +1816,9 @@ window.__ModuleLoader__.load({
               h('div', null,
                 h('div', { className: 'kb-overline' }, 'KNOWLEDGE WORKSPACE'),
                 h('h2', { className: 'kb-title' }, '知识库'))),
-            h('p', { className: 'kb-subtitle' }, '把每天的对话沉淀成可复用的知识。模型负责整理候选，你逐条确认后才会写入 GitHub。')),
+            h('p', { className: 'kb-subtitle' }, '把每天的对话沉淀成可复用的知识。模型负责整理候选，你逐条确认后才会写入知识库。')),
           h('div', { className: 'kb-head-right' },
-            h('span', { className: 'kb-chip' }, h('span', { className: `kb-dot ${safeSnap.connection ? '' : 'kb-dot--off'}` }), safeSnap.connection ? `GitHub · ${safeSnap.connection.owner}/${safeSnap.connection.repo}` : '未连接 GitHub'),
+            h('span', { className: 'kb-chip', title: connIsLocal ? (conn.rootDir || '') : undefined }, h('span', { className: `kb-dot ${conn ? '' : 'kb-dot--off'}` }), connChip),
             browserUrl ? h('a', { className: 'kb-open-browser', href: browserUrl, target: '_blank', rel: 'noopener noreferrer', title: '在浏览器新标签页中打开知识库' },
               h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
                 h('path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }),

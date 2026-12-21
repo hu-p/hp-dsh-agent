@@ -62,14 +62,17 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'knowledge_status',
-      description: '查看知识库插件的 GitHub 连接状态、待审批候选数量和当日汇总批次。',
+      description: '查看知识库插件的存储连接状态（GitHub 仓库或本地目录）、待审批候选数量和当日汇总批次。',
       parameters: { day: { type: 'string', description: '可选，YYYY-MM-DD；不传按设置的时区取今天。' } },
       execute: async (args = {}) => {
         const snapshot = await service.buildSnapshot(args.day)
         return {
           day: snapshot.day,
           connected: Boolean(snapshot.connection),
-          repository: snapshot.connection ? `${snapshot.connection.owner}/${snapshot.connection.repo}` : null,
+          provider: snapshot.connection ? (snapshot.connection.provider || 'github') : null,
+          repository: snapshot.connection && snapshot.connection.provider !== 'local'
+            ? `${snapshot.connection.owner}/${snapshot.connection.repo}`
+            : null,
           branch: snapshot.connection?.branch || null,
           rootDir: snapshot.connection?.rootDir || '',
           canWrite: snapshot.connection?.canWrite || false,
@@ -102,7 +105,7 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'knowledge_generate',
-      description: '汇总指定日期来自普通用户对话的消息，生成待审批知识候选。只创建候选，不写入 GitHub。',
+      description: '汇总指定日期来自普通用户对话的消息，生成待审批知识候选。只创建候选，不写入知识库。',
       parameters: { day: { type: 'string', description: '可选，YYYY-MM-DD；不传按设置的时区取今天。' } },
       execute: async (args = {}) => {
         const result = await service.generateSummary(args)
@@ -180,7 +183,7 @@ export async function apply(ctx, config = {}) {
     {
       name: 'knowledge_apply',
       description:
-        '对候选作审批决定。decision=approve 进入审核：可能直接写为新条目，也可能返回 merge_pending 等待用户确认合并；decision=reject/ignore 结束候选。写入 GitHub 前必须先获得用户明确确认。',
+        '对候选作审批决定。decision=approve 进入审核：可能直接写为新条目，也可能返回 merge_pending 等待用户确认合并；decision=reject/ignore 结束候选。写入知识库前必须先获得用户明确确认。',
       parameters: {
         candidate_id: { type: 'string', required: true, description: '候选条目 ID。' },
         decision: { type: 'string', required: true, enum: ['approve', 'reject', 'ignore'], description: '审批决定。' },
@@ -200,7 +203,7 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'knowledge_confirm_merge',
-      description: '确认已生成的「只增不改」合并建议，将合并后的内容写入 GitHub 现有条目。仅在用户已看过 diff 并明确确认后调用。',
+      description: '确认已生成的「只增不改」合并建议，将合并后的内容写入知识库现有条目。仅在用户已看过 diff 并明确确认后调用。',
       parameters: { candidate_id: { type: 'string', required: true, description: '处于 merge_pending 状态的候选条目 ID。' } },
       execute: async (args = {}) => service.confirmMerge(args),
     },
@@ -211,7 +214,7 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'knowledge_save_as_new',
-      description: '对无法合并的候选（冲突、合并建议无效或写入失败）改按新条目保存。写入 GitHub 前须有用户明确确认。',
+      description: '对无法合并的候选（冲突、合并建议无效或写入失败）改按新条目保存。写入知识库前须有用户明确确认。',
       parameters: { candidate_id: { type: 'string', required: true, description: '候选条目 ID。' } },
       execute: async (args = {}) => service.approveAsNew(args),
     },
@@ -265,7 +268,7 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'knowledge_entry_get',
-      description: '读取知识库仓库中一个已写入条目的完整正文、frontmatter、Sources 与 blob sha，供在插件内查看或编辑。',
+      description: '读取知识库中一个已写入条目的完整正文、frontmatter、Sources 与 blob sha，供在插件内查看或编辑。',
       parameters: { path: { type: 'string', required: true, description: '知识条目的仓库路径，如 wiki/example.md。' } },
       execute: async (args = {}) => service.getKnowledgeEntry(args),
     },
@@ -276,7 +279,7 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'knowledge_entry_save',
-      description: '保存对已写入知识条目的编辑：用读取时的 base_sha 做乐观锁，写一条 commit、EntryChange 和审计。写入 GitHub 前须经用户明确确认。',
+      description: '保存对已写入知识条目的编辑：用读取时的 base_sha 做乐观锁，写入存储（GitHub commit 或本地文件）、EntryChange 和审计。写入前须经用户明确确认。',
       parameters: {
         path: { type: 'string', required: true, description: '知识条目的仓库路径。' },
         base_sha: { type: 'string', required: true, description: '读取时拿到的 blob sha。' },
@@ -295,7 +298,7 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'knowledge_entry_delete',
-      description: '删除一个已写入知识条目：用读取时的 base_sha 做乐观锁，向 GitHub 写一条删除 commit，并从本地知识索引移除、记录审计。删除前须经用户明确确认。',
+      description: '删除一个已写入知识条目：用读取时的 base_sha 做乐观锁，从 GitHub 删除（写一条 commit）或从本地目录删除文件，并从本地知识索引移除、记录审计。删除前须经用户明确确认。',
       parameters: {
         path: { type: 'string', required: true, description: '知识条目的仓库路径。' },
         base_sha: { type: 'string', required: true, description: '读取时拿到的 blob sha。' },
@@ -309,7 +312,7 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'knowledge_entry_archive',
-      description: '归档一个知识条目（本地隐藏，不删除 GitHub 文件）。可在知识库中恢复。',
+      description: '归档一个知识条目（本地隐藏，不删除存储中的文件）。可在知识库中恢复。',
       parameters: {
         path: { type: 'string', required: true, description: '知识条目的仓库路径。' },
         reason: { type: 'string', description: '可选归档原因。' },
@@ -481,7 +484,7 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'knowledge_create_entry',
-      description: '在 GitHub 知识库中手动新建一个知识条目。写入前须经用户明确确认；会记一条 EntryChange 与审计。',
+      description: '在知识库（GitHub 仓库或本地目录）中手动新建一个知识条目。写入前须经用户明确确认；会记一条 EntryChange 与审计。',
       parameters: {
         name: { type: 'string', required: true, description: '条目标题，1-60 字。' },
         description: { type: 'string', required: true, description: '条目摘要，1-120 字。' },
@@ -498,7 +501,7 @@ export async function apply(ctx, config = {}) {
     ctx,
     {
       name: 'knowledge_refresh_index',
-      description: '重新读取 GitHub 仓库的 Markdown 文件列表和 frontmatter 摘要，刷新相似度索引。只读 GitHub。',
+      description: '重新读取知识库（GitHub 仓库或本地目录）的 Markdown 文件列表和 frontmatter 摘要，刷新相似度索引。',
       parameters: {},
       execute: async () => service.refreshKnowledgeIndex(),
     },
