@@ -1,0 +1,41 @@
+{
+  "name": "@sanqianyu/dsh-work-summary",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness 工作纪要插件：基于钉钉 DWS 自动整理 24 小时工作纪要，生成 Excel 总览、明细与总结，并提供历史累计待办看板。",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hu-p/hp-dsh-agent.git",
+    "directory": "packages/dsh-work-summary"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "docs",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    },
+    "manifestVersion": 1
+  }
+}

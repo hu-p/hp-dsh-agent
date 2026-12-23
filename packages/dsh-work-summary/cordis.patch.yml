@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-work-summary
+      name: "@sanqianyu/dsh-work-summary"
+      config: {}
