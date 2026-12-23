@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -11,7 +12,7 @@ import {
   normalizeTitle,
 } from './model.js';
 import {
-  appendDetailSupplement, appendSummaryChange, assertWritableRoot, listReportDates, listReportSummaries, readMarkdownFile,
+  FILE_NAMES, appendDetailSupplement, appendSummaryChange, assertWritableRoot, listReportDates, listReportSummaries, readMarkdownFile,
   readReportFiles, reportDirPath, writeMarkdownFile, writeReportFiles, writeReportBundle,
 } from './report-store.js';
 import { renderDetailMarkdown, renderSummaryMarkdown, changeSummaryText } from './markdown.js';
@@ -515,6 +516,24 @@ export class WorkSummaryService {
     return { ok: true, settings: clone(state.settings), scheduler: clone(state.scheduler), lastResult: state.lastResult || null, reports };
   }
 
+  async openReportFile(payload = {}) {
+    const date = str(payload.date) || dateKeyAt(this._now(), this._settings().timeZone || 'Asia/Shanghai');
+    if (!validDateKey(date)) throw new WorkSummaryError('INVALID_DATE', `日期格式应为 YYYY-MM-DD：${date}`);
+    const kind = str(payload.kind);
+    if (!Object.prototype.hasOwnProperty.call(FILE_NAMES, kind)) throw new WorkSummaryError('INVALID_FILE_KIND', '文件类型只能是 overview、summary 或 detail');
+    const root = this._requireRoot();
+    const filePath = path.join(reportDirPath(root, date), FILE_NAMES[kind]);
+    let stat;
+    try { stat = fs.statSync(filePath); } catch { stat = null; }
+    if (!stat || !stat.isFile()) throw new WorkSummaryError('REPORT_FILE_NOT_FOUND', `没有找到 ${date} 的${FILE_NAMES[kind]}，请先生成该日期的工作纪要`);
+    const desktopFiles = this._get('desktopFiles');
+    if (!desktopFiles || typeof desktopFiles.open !== 'function') throw new WorkSummaryError('OPEN_UNAVAILABLE', '当前环境不支持从工作纪要打开本地文件，请到存储目录手动查看');
+    try { if (typeof desktopFiles.canOpen === 'function' && !desktopFiles.canOpen()) throw new Error('Host desktop is not available'); } catch (error) { throw new WorkSummaryError('OPEN_UNAVAILABLE', `当前环境不支持从工作纪要打开本地文件：${error?.message || error}`); }
+    try { await desktopFiles.open({ path: filePath }, AbortSignal.timeout(15000)); }
+    catch (error) { throw new WorkSummaryError('OPEN_FAILED', `无法打开 ${FILE_NAMES[kind]}：${error?.message || error}`); }
+    return { ok: true, date, kind, file: FILE_NAMES[kind], path: filePath };
+  }
+
   async request(action, payload = {}) {
     switch (action) {
       case 'snapshot': return this.getSnapshot(payload.date);
@@ -526,6 +545,7 @@ export class WorkSummaryService {
       case 'item_status': return this.setStatus(payload.id, payload.status, payload.operator || '用户');
       case 'supplement': return this.supplement(payload);
       case 'status': return this.getStatus();
+      case 'open_report_file': return this.openReportFile(payload);
       default: throw new WorkSummaryError('UNKNOWN_ACTION', `未知操作：${action}`);
     }
   }

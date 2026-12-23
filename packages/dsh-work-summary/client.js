@@ -257,6 +257,7 @@ window.__ModuleLoader__.load({
       const board = snap && snap.board ? snap.board : null
       const counts = (board && board.counts) || { total: 0, unfinished: 0, pending: 0, inProgress: 0, overdue: 0, todayNew: 0, completed: 0, ignored: 0, carried: 0 }
       const reports = (snap && snap.reports) || []
+      const hasReport = reports.some((r) => r.date === date && !r.error)
 
       const visibleItems = useMemo(() => {
         const list = (board && board.items) || []
@@ -299,6 +300,18 @@ window.__ModuleLoader__.load({
         catch (err) { setError(err.message || String(err)) } finally { setBusy('') }
       }
 
+      const openReportFile = async (kind, label) => {
+        setBusy(`open:${kind}`); setError(''); setNotice(null)
+        try { await api('open_report_file', { date, kind }); setNotice({ tone: 'ok', text: `已打开 ${date} 的${label}` }) }
+        catch (err) { setError(err.message || String(err)) } finally { setBusy('') }
+      }
+
+      const openBrowserPage = async () => {
+        setBusy('browser-page'); setError(''); setNotice(null)
+        try { const data = await api('app_url', { date }); window.open(data.url, '_blank', 'noopener,noreferrer'); setNotice({ tone: 'ok', text: '已在电脑浏览器中打开工作纪要页面' }) }
+        catch (err) { setError(err.message || String(err)) } finally { setBusy('') }
+      }
+
       const afterDone = async (text) => { await reload(date); setNotice({ tone: 'ok', text }) }
       const clearFilters = () => setFilters({ q: '', status: '全部', itemType: '', category: '', priority: '', accumulated: false })
 
@@ -330,8 +343,19 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', className: 'ws-btn', onClick: () => changeDate(snap.today) }, '今天'),
                 h('button', { type: 'button', className: 'ws-btn', onClick: () => reload(date) }, '刷新')),
               h('div', { className: 'ws-toolbar-right' },
+                h('button', { type: 'button', className: 'ws-btn ws-btn--page', onClick: openBrowserPage, disabled: busy === 'browser-page', title: '在电脑的浏览器中打开完整的工作纪要页面' }, busy === 'browser-page' ? '正在打开…' : '在电脑浏览器打开'),
                 h('button', { type: 'button', className: 'ws-btn', onClick: () => setAddOpen(true) }, '＋ 新增事项'),
                 h('button', { type: 'button', className: 'ws-btn ws-btn--primary', onClick: generate, disabled: busy === 'generate' }, busy === 'generate' ? '正在生成…' : '生成今日纪要'))),
+
+            snap.settings.storageRoot ? h('div', { className: 'ws-files', role: 'group', 'aria-label': '当日总结文件' },
+              h('span', { className: 'ws-files-title' }, '当日总结文件'),
+              [['overview', '总览.xlsx'], ['summary', '总结.md'], ['detail', '明细.md']].map(([kind, label]) => h('button', {
+                type: 'button', className: 'ws-filebtn', key: kind,
+                disabled: !hasReport || busy === `open:${kind}`,
+                title: hasReport ? `用默认应用打开 ${date} 的${label}` : `${date} 尚未生成工作纪要`,
+                onClick: () => openReportFile(kind, label),
+              }, busy === `open:${kind}` ? '正在打开…' : label)),
+              hasReport ? null : h('span', { className: 'ws-files-hint' }, '当日纪要尚未生成')) : null,
 
             !snap.settings.storageRoot ? h('div', { className: 'ws-empty ws-empty--big' },
               h('div', { className: 'ws-empty-icon' }, '📁'), h('div', { className: 'ws-empty-title' }, '还没有选择存储目录'),
@@ -433,6 +457,13 @@ window.__ModuleLoader__.load({
 .ws-board { display: flex; flex-direction: column; gap: 16px; flex: 1 1 auto; min-height: 0; }
 .ws-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid rgba(100,116,139,.16); border-radius: 12px; background: color-mix(in srgb, var(--dsw-alias-label-primary, #1f2329) 2%, transparent); }
 .ws-toolbar-left, .ws-toolbar-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ws-files { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border: 1px solid rgba(37,99,235,.16); border-radius: 12px; background: color-mix(in srgb, #2563eb 4%, transparent); }
+.ws-files-title { font-size: 12px; font-weight: 600; color: #475569; margin-right: 2px; }
+.ws-filebtn { border: 1px solid rgba(37,99,235,.3); background: var(--dsw-alias-bg-base, #fff); color: #1d4ed8; border-radius: 8px; padding: 5px 11px; min-height: 28px; box-sizing: border-box; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.ws-filebtn:hover:not(:disabled) { background: #2563eb; border-color: #2563eb; color: #fff; }
+.ws-filebtn:focus-visible { outline: 2px solid rgba(37,99,235,.55); outline-offset: 2px; }
+.ws-filebtn:disabled { opacity: .45; cursor: default; }
+.ws-files-hint { color: #64748b; font-size: 11px; }
 .ws-dateinput { border: 1px solid rgba(100,116,139,.3); border-radius: 8px; padding: 6px 9px; font-size: 13px; background: transparent; color: inherit; min-height: 30px; box-sizing: border-box; }
 .ws-btn { border: 1px solid rgba(100,116,139,.32); background: transparent; color: inherit; border-radius: 8px; padding: 6px 12px; min-height: 30px; box-sizing: border-box; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .ws-btn:hover { background: rgba(100,116,139,.08); } .ws-btn:disabled { opacity: .5; cursor: default; }
