@@ -48,3 +48,7 @@ dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-copy-library-v0.1
 文案库插件安装后，在任意会话的输入框点「文案」或输入 `/` 使用，左侧栏「文案库」管理；详细使用、导入导出格式和限制见 [`packages/dsh-copy-library/README.md`](packages/dsh-copy-library/README.md)。
 
 工作纪要插件安装后，左侧栏「工作纪要」→「设置」中选择存储目录并保存，再在「事项看板」生成；详细说明见 [`packages/dsh-work-summary/README.md`](packages/dsh-work-summary/README.md)。
+
+## 插件发布
+
+所有 `packages/*` 插件的新建与更新统一遵循 [插件发布规范](docs/插件发布规范.md)：新建插件要提交 PR、创建新的 npm 包并推送 tag；更新插件要推送新版本 npm 包和 tag。发布前可运行 `node scripts/release-guide.mjs new|update <包目录>` 查看引导清单。
