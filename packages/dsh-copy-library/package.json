@@ -1,6 +1,6 @@
 {
   "name": "@sanqianyu/dsh-copy-library",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DeepSeek Harness 文案库插件：管理常用文案，在会话输入框通过按钮面板或 / 候选快捷插入，支持分类、搜索、置顶、导出和导入。",
   "repository": {
     "type": "git",
@@ -25,9 +25,6 @@
     "docs",
     "icon.svg"
   ],
-  "engines": {
-    "dsh": "^0.3.0-rc.1"
-  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

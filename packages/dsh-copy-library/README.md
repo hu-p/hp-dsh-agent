@@ -9,7 +9,7 @@
 
 ## 安装
 
-安装前确认 DSH 版本满足 `^0.3.0-rc.1`。
+插件不声明 DSH 版本限制，已在 DSH 0.4.0-rc.1 验证。
 
 从 npm 安装（推荐）：
 
@@ -17,10 +17,10 @@
 dsh plugin --profile desktop add @sanqianyu/dsh-copy-library
 ```
 
-也可以从 GitHub 源码安装。插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-copy-library/` 目录，按插件单独打标签 `dsh-copy-library-v0.1.0`：
+也可以从 GitHub 源码安装。插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-copy-library/` 目录，按插件单独打标签 `dsh-copy-library-v0.1.1`：
 
 ```bash
-dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-copy-library-v0.1.0&path:/packages/dsh-copy-library"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-copy-library-v0.1.1&path:/packages/dsh-copy-library"
 ```
 
 把 `desktop` 换成实际使用的 profile；也可以在 DSH 的「插件 → 添加插件」中填写同一地址。安装完成后启用「文案库」组合包。若当前 Host 没有 HMR，重启 DSH 后生效。
@@ -104,6 +104,13 @@ dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-copy-library-v0.1
 - `docs/产品设计.md`：产品设计稿（实现说明见文档末尾）。
 
 修改代码后无需构建；本地开发时通过 `link:` 安装，重启 DSH 或等待 Host 重新加载后生效。
+
+## 更新记录
+
+### 0.1.1
+
+- 适配 DSH 0.4.0-rc.1：移除 `engines.dsh` 版本限制，避免新版 DSH 启动时被判定不兼容而跳过加载。
+- 已按 DSH 0.4.0-rc.1 核对 storage、webServer、slots、inputTriggers 等接口，无需调整业务逻辑。
 
 ## 验证记录
 

@@ -9,7 +9,7 @@
 
 ## 安装
 
-需要 DSH `^0.3.0-rc.1`，并已安装、登录钉钉 DWS 插件（`dws auth status --readonly --format json` 返回有效登录）。
+插件不声明 DSH 版本限制（已在 DSH 0.4.0-rc.1 验证），并已安装、登录钉钉 DWS 插件（`dws auth status --readonly --format json` 返回有效登录）。
 
 在 `hp-dsh-agent` 仓库根目录执行：
 
@@ -78,6 +78,11 @@ dsh plugin --profile desktop add ./packages/dsh-work-summary
 - 若 Excel 文件被占用导致读取失败，页面显示该日期文件无法读取的提示，不影响其他日期。
 
 ## 更新记录
+
+### 0.1.3
+
+- 适配 DSH 0.4.0-rc.1：移除 `engines.dsh` 版本限制，避免新版 DSH 启动时被判定不兼容而跳过加载。
+- 已按 DSH 0.4.0-rc.1 核对 LLM 流式响应（错误统一在 `finish` chunk 的 `failure` 中返回）、storage、webServer、slots、tools 等接口，无需调整业务逻辑。
 
 ### 0.1.2
 

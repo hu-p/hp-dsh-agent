@@ -36,15 +36,15 @@
 dsh plugin --profile desktop add @sanqianyu/dsh-knowledge-base
 ```
 
-也可以从 GitHub 源码安装。插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-knowledge-base/` 目录，按插件单独打标签 `dsh-knowledge-base-v0.1.5`：
+也可以从 GitHub 源码安装。插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-knowledge-base/` 目录，按插件单独打标签 `dsh-knowledge-base-v0.1.6`：
 
 ```bash
-dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.1.5&path:/packages/dsh-knowledge-base"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.1.6&path:/packages/dsh-knowledge-base"
 ```
 
 把 `desktop` 换成目标设备实际使用的 profile；也可以在 DSH 的「插件 → 添加插件」中填写同一地址。
 
-安装前确认目标设备的 DSH 版本满足 `^0.3.0-rc.1`。安装后打开「插件 → 知识库」；页面通过 DSH Web 服务的 `/dsh-knowledge-base/api` 读取和修改插件数据。
+插件不声明 DSH 版本限制（已在 DSH 0.4.0-rc.1 验证）。安装后打开「插件 → 知识库」；页面通过 DSH Web 服务的 `/dsh-knowledge-base/api` 读取和修改插件数据。
 
 ## 首次使用
 
@@ -112,3 +112,10 @@ dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0
 - 只支持单个已绑定的存储位置（一个 GitHub 仓库的分支/根目录，或一个本地目录）；切换连接会清空已有索引（不删除知识文件）。
 - GitHub Token 需要对该仓库有 Contents 写权限；只读或 SSO 未授权的 Token 会被拒绝。
 - 本地目录需要 DSH 进程有读写权限；不跟随符号链接，列出与索引最多读取 2000 个 `.md` 文件（超出会标记截断）。本地模式不会生成 Git commit，修改历史仍由插件自身的 EntryChange 记录。
+
+## 更新记录
+
+### 0.1.6
+
+- 适配 DSH 0.4.0-rc.1：移除 `engines.dsh` 版本限制，避免新版 DSH 启动时被判定不兼容而跳过加载。
+- 已按 DSH 0.4.0-rc.1 核对 LLM 流式响应、storage、credentials、webServer、slots、tools 等接口，无需调整业务逻辑。

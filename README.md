@@ -38,9 +38,9 @@ dsh plugin --profile desktop add ./packages/dsh-work-summary
 把 `desktop` 换成目标设备实际使用的 profile。也可以从 GitHub 源码安装：
 
 ```bash
-dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.2&path:/packages/dsh-watchdog"
-dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.1.5&path:/packages/dsh-knowledge-base"
-dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-copy-library-v0.1.0&path:/packages/dsh-copy-library"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.3&path:/packages/dsh-watchdog"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-knowledge-base-v0.1.6&path:/packages/dsh-knowledge-base"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-copy-library-v0.1.1&path:/packages/dsh-copy-library"
 ```
 
 安装后打开「插件 → 知识库」，首次使用先在「设置」中选择 GitHub 仓库（需填写 Token）或本地目录。

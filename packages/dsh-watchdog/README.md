@@ -10,13 +10,13 @@
 dsh plugin --profile desktop add @sanqianyu/dsh-watchdog-plugin
 ```
 
-也可以从 GitHub 源码安装。本插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-watchdog/` 目录，不占用仓库根目录。按插件单独打标签 `dsh-watchdog-v0.2.2`：
+也可以从 GitHub 源码安装。本插件位于 `hp-dsh-agent` 仓库的 `packages/dsh-watchdog/` 目录，不占用仓库根目录。按插件单独打标签 `dsh-watchdog-v0.2.3`：
 
 ```bash
-dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.2&path:/packages/dsh-watchdog"
+dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.3&path:/packages/dsh-watchdog"
 ```
 
-把 `desktop` 换成目标设备实际使用的 profile。也可以在 DSH 的「插件 → 添加插件」中填入同一地址。安装前确认目标设备的 DSH 版本满足 `^0.3.0-rc.1`。
+把 `desktop` 换成目标设备实际使用的 profile。也可以在 DSH 的「插件 → 添加插件」中填入同一地址。插件不声明 DSH 版本限制（已在 DSH 0.4.0-rc.1 验证）。
 
 ## 工具
 
@@ -66,3 +66,10 @@ dsh plugin --profile desktop add "github:hu-p/hp-dsh-agent#dsh-watchdog-v0.2.2&p
 - `deploy_type` 支持 `normal`（正常发版，默认）和 `gray`（灰度发版）；`_selected_action` 是勾选的镜像序号，`new_version_no` 是新版本序号。
 - 当前版本支持 `quick_deploy` 快速发版（含 `normal` / `gray` 两种 `deploy_type`），不支持滚动发布、复杂灰度策略、回滚、查询流水线状态或上传配置。
 - 如果使用 HTTPS 且证书是内网自签名证书，Node 默认会拒绝连接，需要改用受信任证书或 HTTP 地址。
+
+## 更新记录
+
+### 0.2.3
+
+- 适配 DSH 0.4.0-rc.1：移除 `engines.dsh` 版本限制，避免新版 DSH 启动时被判定不兼容而跳过加载。
+- 已按 DSH 0.4.0-rc.1 核对 credentials、webServer、slots、tools 等接口，无需调整业务逻辑。

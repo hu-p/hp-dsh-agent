@@ -1,6 +1,6 @@
 {
   "name": "@sanqianyu/dsh-watchdog-plugin",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "type": "module",
   "description": "配置并登录 Watchdog 发版系统，查询应用部署配置与发版列表，并执行经预览确认的快速发版。",
   "repository": {
@@ -24,9 +24,6 @@
     "README.md",
     "icon.svg"
   ],
-  "engines": {
-    "dsh": "^0.3.0-rc.1"
-  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
